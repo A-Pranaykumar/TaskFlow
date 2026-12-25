@@ -1,0 +1,69 @@
+.checkbox {
+  --ring-color: var(--border-strong);
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+}
+
+/* An invisible, larger hit area so the checkbox is easy to tap. */
+.checkbox::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+
+.checkbox__box {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--ring-color);
+  border-radius: 50%;
+  background: transparent;
+  transition: background-color var(--duration) ease, border-color var(--duration) ease;
+}
+
+.checkbox--square .checkbox__box {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-sm);
+}
+
+.checkbox svg {
+  width: 12px;
+  height: 12px;
+}
+
+.checkbox path {
+  stroke: var(--on-accent);
+}
+
+/* Priority colors for the ring. */
+.checkbox--urgent {
+  --ring-color: var(--priority-urgent);
+}
+
+.checkbox--high {
+  --ring-color: var(--priority-high);
+}
+
+.checkbox--medium {
+  --ring-color: var(--border-strong);
+}
+
+.checkbox--low {
+  --ring-color: var(--border-strong);
+}
+
+.checkbox:hover .checkbox__box {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.checkbox[aria-checked="true"] .checkbox__box {
+  border-color: var(--accent);
+  background: var(--accent);
+}

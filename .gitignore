@@ -1,6 +1,12 @@
 # Dependencies
 node_modules/
 
+# Local AI assistant skills
+backend/.agents/
+backend/.claude/
+backend/.windsurf/
+backend/skills-lock.json
+
 # Environment variables
 .env
 .env.*

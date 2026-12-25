@@ -1,0 +1,63 @@
+.due-date-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.due-date-field__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.due-date-field__preset {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.due-date-field__preset:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.due-date-field__preset[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.due-date-field__inputs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.due-date-field__date {
+  flex: 1 1 150px;
+}
+
+.due-date-field__time {
+  flex: 1 1 110px;
+}
+
+.due-date-field__time:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (pointer: coarse) {
+  .due-date-field__preset {
+    height: 32px;
+    padding: 0 12px;
+  }
+}

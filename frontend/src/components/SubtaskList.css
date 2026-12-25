@@ -1,0 +1,151 @@
+.subtasks__header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: var(--space-2);
+}
+
+.subtasks__title {
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.subtasks__count {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.subtasks__progress {
+  height: 4px;
+  margin-bottom: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--border);
+  overflow: hidden;
+}
+
+.subtasks__progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.subtasks__list {
+  display: flex;
+  flex-direction: column;
+}
+
+.subtask {
+  overflow: hidden;
+}
+
+.subtask__inner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 36px;
+  padding: 2px 0 2px 2px;
+  border-radius: var(--radius);
+}
+
+.subtask__inner:hover {
+  background: var(--surface-hover);
+}
+
+.subtask__title {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  color: var(--text);
+  font-size: var(--text-base);
+  text-align: left;
+  overflow-wrap: anywhere;
+  transition: color var(--duration) ease;
+}
+
+.subtask[data-completed="true"] .subtask__title {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.subtask__input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.subtask__input:focus {
+  outline: none;
+}
+
+.subtask__delete {
+  opacity: 0;
+}
+
+.subtask__inner:hover .subtask__delete,
+.subtask__delete:focus-visible {
+  opacity: 1;
+}
+
+.subtask__delete:hover {
+  color: var(--danger);
+}
+
+@media (hover: none) {
+  .subtask__delete {
+    opacity: 1;
+  }
+}
+
+/* ---------- Add row ---------- */
+.subtasks__add {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 38px;
+  margin-top: 2px;
+  padding: 0 0 0 3px;
+  border-radius: var(--radius);
+}
+
+.subtasks__add-icon {
+  color: var(--text-muted);
+}
+
+.subtasks__add-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-size: var(--text-base);
+}
+
+.subtasks__add-input::placeholder {
+  color: var(--text-muted);
+}
+
+.subtasks__add-input:focus {
+  outline: none;
+}
+
+.subtasks__add:focus-within {
+  box-shadow: inset 0 -1px 0 var(--accent);
+  border-radius: 0;
+}
+
+@media (pointer: coarse) {
+  .subtasks__add-input {
+    font-size: 16px;
+  }
+}

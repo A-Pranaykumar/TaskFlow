@@ -1,0 +1,54 @@
+.task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.task-meta__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.task-meta__due--today {
+  color: var(--accent-text);
+  font-weight: 500;
+}
+
+.task-meta__due--overdue {
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.task-meta__priority--urgent {
+  color: var(--priority-urgent);
+  font-weight: 500;
+}
+
+.task-meta__priority--high {
+  color: var(--priority-high);
+  font-weight: 500;
+}
+
+.task-meta__priority--medium {
+  color: var(--priority-medium);
+}
+
+.task-meta__priority--low {
+  color: var(--priority-low);
+}
+
+.task-meta__category {
+  max-width: 160px;
+}
+
+.task-meta__category-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

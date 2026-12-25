@@ -1,0 +1,197 @@
+.kanban {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(240px, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+  /* If the columns don't fit, only the board scrolls sideways, never the page. */
+  overflow-x: auto;
+  padding-bottom: var(--space-2);
+}
+
+.kanban__column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 160px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  transition: border-color var(--duration-fast) ease, background-color var(--duration-fast) ease;
+}
+
+[data-theme="light"] .kanban__column {
+  background: #f5f2ed;
+}
+
+.kanban__column[data-drop-target="true"] {
+  border-color: var(--accent);
+  border-style: dashed;
+  background: var(--accent-soft);
+}
+
+.kanban__column-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+}
+
+.kanban__status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--status-pending);
+}
+
+.kanban__column--in_progress .kanban__status-dot {
+  background: var(--status-progress);
+}
+
+.kanban__column--completed .kanban__status-dot {
+  background: var(--status-completed);
+}
+
+.kanban__column-title {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.kanban__column-count {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.kanban__add {
+  margin-left: auto;
+}
+
+.kanban__cards {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+.kanban__empty {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 72px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text-faint);
+  font-size: var(--text-sm);
+}
+
+.kanban__skeleton-card {
+  height: 72px;
+  border-radius: var(--radius);
+}
+
+/* ---------- Card ---------- */
+.task-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 10px 6px 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  cursor: grab;
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+
+.task-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+
+.task-card:active {
+  cursor: grabbing;
+}
+
+.task-card[data-selected="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.task-card__top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.task-card__top .checkbox {
+  margin-top: 1px;
+}
+
+.task-card__title {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.task-card[data-completed="true"] .task-card__title {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.task-card__star {
+  margin-top: -4px;
+  color: var(--text-faint);
+}
+
+.task-card__star[data-starred="true"] {
+  color: var(--accent-brand);
+}
+
+.task-card .task-meta {
+  padding-left: 30px;
+}
+
+.task-card__progress {
+  height: 3px;
+  margin-left: 30px;
+  margin-right: 6px;
+  border-radius: var(--radius-full);
+  background: var(--border);
+  overflow: hidden;
+}
+
+.task-card__progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 400ms var(--ease-out);
+}
+
+/* ---------- Phones: swipe between columns ---------- */
+@media (max-width: 767px) {
+  .kanban {
+    grid-template-columns: repeat(3, 84vw);
+    margin: 0 calc(var(--space-4) * -1);
+    padding: 0 var(--space-4) var(--space-2);
+    scroll-snap-type: x mandatory;
+    scroll-padding: 0 var(--space-4);
+  }
+
+  .kanban__column {
+    scroll-snap-align: start;
+  }
+
+  .task-card {
+    cursor: default;
+  }
+}

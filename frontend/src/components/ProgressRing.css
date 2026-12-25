@@ -1,0 +1,27 @@
+.progress-ring {
+  position: relative;
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+}
+
+.progress-ring svg {
+  position: absolute;
+  inset: 0;
+}
+
+.progress-ring__track {
+  stroke: var(--border);
+}
+
+.progress-ring__value {
+  stroke: var(--accent);
+}
+
+.progress-ring__text {
+  position: relative;
+  color: var(--text);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}

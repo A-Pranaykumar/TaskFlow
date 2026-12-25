@@ -1,0 +1,581 @@
+/* ======================================================
+   TASKFLOW DESIGN SYSTEM
+   Colors, spacing and type live here as CSS variables.
+   Components only use these variables, so both themes
+   stay consistent and are easy to adjust in one place.
+   ====================================================== */
+
+/* ---------- Light theme (warm off-white) ---------- */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #faf8f5;
+  --surface: #ffffff;
+  --surface-sunken: #f3f0eb;
+  --surface-hover: #efebe5;
+  --surface-active: #e9e4dc;
+  --overlay: rgba(31, 26, 22, 0.32);
+
+  --border: #e7e2da;
+  --border-strong: #d6cfc4;
+
+  --text: #1f1b17;
+  --text-secondary: #5c554d;
+  --text-muted: #746c62;
+  --text-faint: #a39b90;
+
+  /* Warm orange accent. --accent passes 4.5:1 contrast with white text. */
+  --accent: #c64c12;
+  --accent-hover: #ad410e;
+  --accent-brand: #d9541a;
+  --accent-soft: #fcebdf;
+  --accent-soft-strong: #f8d9c4;
+  --accent-text: #a8400f;
+  --on-accent: #ffffff;
+
+  --danger: #c92a2a;
+  --danger-soft: #fdecec;
+  --success: #2b8a3e;
+  --success-soft: #e6f4ea;
+  --info: #1c64c4;
+  --info-soft: #e7f0fb;
+
+  --priority-urgent: #d6312b;
+  --priority-high: #d97706;
+  --priority-medium: #2f6fd6;
+  --priority-low: #8a8277;
+
+  --status-pending: #8a8277;
+  --status-progress: #2f6fd6;
+  --status-completed: #2b8a3e;
+
+  --shadow-sm: 0 1px 2px rgba(31, 27, 23, 0.06);
+  --shadow-md: 0 4px 12px -2px rgba(31, 27, 23, 0.1), 0 1px 3px rgba(31, 27, 23, 0.06);
+  --shadow-lg: 0 16px 40px -12px rgba(31, 27, 23, 0.24), 0 2px 8px rgba(31, 27, 23, 0.06);
+
+  --skeleton: #ece7e0;
+  --skeleton-shine: #f6f3ef;
+}
+
+/* ---------- Dark theme (warm charcoal) ---------- */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #161514;
+  --surface: #1d1c1a;
+  --surface-sunken: #121110;
+  --surface-hover: #262422;
+  --surface-active: #2e2c29;
+  --overlay: rgba(0, 0, 0, 0.55);
+
+  --border: #2c2a27;
+  --border-strong: #3b3834;
+
+  --text: #edeae5;
+  --text-secondary: #bbb4aa;
+  --text-muted: #9a938a;
+  --text-faint: #6f6962;
+
+  /* Brighter orange on dark backgrounds, with dark text on top of it. */
+  --accent: #f0803c;
+  --accent-hover: #f5935a;
+  --accent-brand: #f0803c;
+  --accent-soft: #33231a;
+  --accent-soft-strong: #45291b;
+  --accent-text: #f5a06c;
+  --on-accent: #1b1109;
+
+  --danger: #f06a63;
+  --danger-soft: #3a1d1b;
+  --success: #5cc178;
+  --success-soft: #19301f;
+  --info: #6fa3f2;
+  --info-soft: #1a2637;
+
+  --priority-urgent: #f06a63;
+  --priority-high: #f0a63c;
+  --priority-medium: #6fa3f2;
+  --priority-low: #8d867c;
+
+  --status-pending: #8d867c;
+  --status-progress: #6fa3f2;
+  --status-completed: #5cc178;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 6px 16px -4px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 20px 48px -12px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.35);
+
+  --skeleton: #262422;
+  --skeleton-shine: #302d2a;
+}
+
+/* ---------- Shared tokens (same in both themes) ---------- */
+:root {
+  --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system,
+    BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Inter", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system,
+    BlinkMacSystemFont, sans-serif;
+
+  --text-xs: 0.75rem; /* 12px */
+  --text-sm: 0.8125rem; /* 13px */
+  --text-base: 0.875rem; /* 14px */
+  --text-md: 0.9375rem; /* 15px */
+  --text-lg: 1.0625rem; /* 17px */
+  --text-xl: 1.375rem; /* 22px */
+  --text-2xl: 1.625rem; /* 26px */
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-full: 999px;
+
+  --control-height: 34px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 120ms;
+  --duration: 180ms;
+
+  --sidebar-width: 256px;
+  --sidebar-collapsed-width: 64px;
+  --details-width: 384px;
+  --bottom-nav-height: 60px;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+/* ======================================================
+   RESET AND BASE
+   ====================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+* {
+  margin: 0;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* Never allow sideways scrolling of the whole page. */
+  overflow-x: hidden;
+}
+
+#root {
+  min-height: 100dvh;
+}
+
+img,
+svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+
+button {
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+ul,
+ol {
+  list-style: none;
+  padding: 0;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+
+::selection {
+  background: var(--accent-soft-strong);
+  color: var(--text);
+}
+
+/* One clear, consistent keyboard focus ring for everything. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* Thin, quiet scrollbars. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+/* Smooth color fade while switching theme (class added for 300ms by useTheme). */
+.theme-changing,
+.theme-changing *,
+.theme-changing *::before,
+.theme-changing *::after {
+  transition: background-color 250ms ease, border-color 250ms ease, color 250ms ease,
+    fill 250ms ease, stroke 250ms ease !important;
+}
+
+/* Respect users who ask their system for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ======================================================
+   SHARED UI PIECES
+   ====================================================== */
+
+/* Hidden visually but still read by screen readers. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- Buttons ---------- */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: var(--control-height);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  font-size: var(--text-base);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease, transform var(--duration-fast) ease;
+}
+
+.button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.button:disabled {
+  opacity: 0.55;
+}
+
+.button--primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.button--primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.button--secondary {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.button--secondary:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.button--ghost {
+  color: var(--text-secondary);
+}
+
+.button--ghost:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.button--danger {
+  background: var(--danger);
+  color: #ffffff;
+}
+
+.button--danger:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+[data-theme="dark"] .button--danger {
+  color: #1b0f0e;
+}
+
+.button--danger-ghost {
+  color: var(--danger);
+}
+
+.button--danger-ghost:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+.button--small {
+  height: 28px;
+  padding: 0 var(--space-2);
+  font-size: var(--text-sm);
+  gap: 6px;
+}
+
+/* Square button that only contains an icon. Always give it an aria-label. */
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+
+.icon-button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.icon-button:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.icon-button--small {
+  width: 26px;
+  height: 26px;
+}
+
+/* ---------- Form controls ---------- */
+.input,
+.select,
+.textarea {
+  width: 100%;
+  min-width: 0;
+  height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-base);
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
+}
+
+.textarea {
+  height: auto;
+  padding: var(--space-2) var(--space-3);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.input::placeholder,
+.textarea::placeholder {
+  color: var(--text-faint);
+}
+
+.input:hover,
+.select:hover,
+.textarea:hover {
+  border-color: var(--border-strong);
+}
+
+.input:focus,
+.select:focus,
+.textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.input[aria-invalid="true"],
+.textarea[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.input[aria-invalid="true"]:focus,
+.textarea[aria-invalid="true"]:focus {
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+
+/* Native select with our own arrow, so it looks the same in every browser. */
+.select {
+  appearance: none;
+  padding-right: 30px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23857d73' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  text-overflow: ellipsis;
+}
+
+.select option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* Make native date and time pickers match the theme. */
+.input[type="date"],
+.input[type="time"] {
+  cursor: pointer;
+}
+
+[data-theme="dark"] .input::-webkit-calendar-picker-indicator {
+  filter: invert(0.8);
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.field-error {
+  margin-top: 6px;
+  font-size: var(--text-sm);
+  color: var(--danger);
+}
+
+.field-hint {
+  margin-top: 6px;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* Keyboard shortcut hint, e.g. <kbd>N</kbd> */
+kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+/* ---------- Loading skeleton ---------- */
+.skeleton {
+  border-radius: var(--radius-sm);
+  background: linear-gradient(
+    90deg,
+    var(--skeleton) 0%,
+    var(--skeleton-shine) 50%,
+    var(--skeleton) 100%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* ---------- Small spinner ---------- */
+.spinner {
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- Colored dot for categories and statuses ---------- */
+.color-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+/* Use larger touch targets on devices without a mouse. */
+@media (pointer: coarse) {
+  :root {
+    --control-height: 40px;
+  }
+
+  .icon-button {
+    width: 40px;
+    height: 40px;
+  }
+
+  .icon-button--small {
+    width: 34px;
+    height: 34px;
+  }
+
+  /* 16px inputs stop iOS Safari from zooming in when a field is focused. */
+  .input,
+  .select,
+  .textarea {
+    font-size: 16px;
+  }
+}

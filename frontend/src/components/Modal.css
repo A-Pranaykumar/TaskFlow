@@ -1,0 +1,96 @@
+.modal-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+}
+
+.modal-layer--center {
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+}
+
+.modal-layer--sheet {
+  align-items: flex-end;
+}
+
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--overlay);
+}
+
+.modal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: calc(100dvh - 48px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.modal--sm {
+  max-width: 400px;
+}
+
+.modal--md {
+  max-width: 540px;
+}
+
+.modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-4) 0 var(--space-5);
+}
+
+.modal__title {
+  font-size: var(--text-lg);
+}
+
+.modal__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* ---------- Bottom sheet (mobile) ---------- */
+.modal-layer--sheet .modal {
+  max-width: none;
+  max-height: calc(100dvh - var(--safe-top) - 24px);
+  border-bottom: none;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  padding-bottom: var(--safe-bottom);
+}
+
+/* The task editor sheet is taller, so it feels like its own screen. */
+.modal-layer--sheet .modal--tall {
+  height: calc(100dvh - var(--safe-top) - 24px);
+}
+
+.modal__handle-area {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  height: 22px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.modal__handle {
+  width: 36px;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--border-strong);
+}
+
+.modal-layer--sheet .modal__header {
+  padding-top: var(--space-1);
+}

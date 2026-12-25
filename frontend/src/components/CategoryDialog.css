@@ -1,0 +1,115 @@
+.category-form__fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-4) var(--space-5) var(--space-5);
+}
+
+.category-form__name {
+  position: relative;
+}
+
+.category-form__preview {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  width: 10px;
+  height: 10px;
+  transform: translateY(-50%);
+}
+
+.category-form__name-input {
+  padding-left: 32px;
+}
+
+.category-form__colors {
+  min-width: 0;
+  padding: 0;
+  border: none;
+}
+
+.category-form__swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.color-swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: #ffffff;
+  transition: transform var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
+}
+
+.color-swatch:hover {
+  transform: scale(1.08);
+}
+
+.color-swatch[aria-pressed="true"],
+.color-swatch--custom[data-selected="true"] {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text);
+}
+
+/* The custom swatch shows a rainbow until a custom color is picked. */
+.color-swatch--custom {
+  overflow: hidden;
+  background: conic-gradient(#e03131, #f59f00, #2f9e44, #1c7ed6, #ae3ec9, #e03131);
+  cursor: pointer;
+}
+
+.color-swatch--custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.color-swatch--custom:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.category-form__error {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+.category-form__footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--border);
+}
+
+.category-form__buttons {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+@media (pointer: coarse) {
+  .color-swatch {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+@media (max-width: 767px) {
+  .category-form__fields {
+    padding: var(--space-3) var(--space-4) var(--space-4);
+  }
+
+  .category-form__footer {
+    padding: var(--space-3) var(--space-4);
+  }
+}

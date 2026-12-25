@@ -1,0 +1,230 @@
+.task-list {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.task-list-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* ---------- One row ---------- */
+.task-row {
+  position: relative;
+  overflow: hidden;
+}
+
+.task-row + .task-row .task-row__inner {
+  border-top: 1px solid var(--border);
+}
+
+.task-row__inner {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: 10px var(--space-2) 10px var(--space-4);
+  transition: background-color var(--duration-fast) ease;
+}
+
+.task-row .checkbox {
+  margin-top: 1px;
+}
+
+.task-row:hover .task-row__inner {
+  background: var(--surface-hover);
+}
+
+/* The open task gets a soft orange background and a bar on the left. */
+.task-row[data-selected="true"] .task-row__inner {
+  background: var(--accent-soft);
+}
+
+.task-row[data-selected="true"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  width: 3px;
+  background: var(--accent);
+}
+
+.task-row__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  text-align: left;
+}
+
+.task-row__main:focus-visible {
+  outline-offset: 4px;
+}
+
+.task-row__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: 450;
+  line-height: 1.4;
+}
+
+.task-row__title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* The strike-through "draws" from left to right when a task is completed. */
+  background-image: linear-gradient(currentColor, currentColor);
+  background-position: 0 55%;
+  background-repeat: no-repeat;
+  background-size: 0% 1px;
+  transition: background-size 260ms var(--ease-out), color var(--duration) ease;
+}
+
+.task-row[data-completed="true"] .task-row__title-text {
+  color: var(--text-muted);
+  background-size: 100% 1px;
+}
+
+.task-row__progress-badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--info-soft);
+  color: var(--status-progress);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.task-row[data-completed="true"] .task-meta {
+  opacity: 0.7;
+}
+
+/* ---------- Star button ---------- */
+.task-row__star {
+  margin-top: -5px;
+  color: var(--text-faint);
+  opacity: 0;
+}
+
+.task-row:hover .task-row__star,
+.task-row__star:focus-visible,
+.task-row__star[data-starred="true"] {
+  opacity: 1;
+}
+
+.task-row__star[data-starred="true"] {
+  color: var(--accent-brand);
+}
+
+/* Touch screens have no hover, so always show the star. */
+@media (hover: none) {
+  .task-row__star {
+    opacity: 1;
+  }
+}
+
+/* ---------- Completed group ---------- */
+.task-list__group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  margin-bottom: var(--space-2);
+  padding: 0 8px 0 4px;
+  border-radius: var(--radius);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.task-list__group-toggle:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.task-list__chevron {
+  transform: rotate(-90deg);
+  transition: transform var(--duration) var(--ease-out);
+}
+
+.task-list__chevron[data-open="true"] {
+  transform: rotate(0deg);
+}
+
+.task-list__group-count {
+  color: var(--text-muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-list__all-done {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.task-list__all-done svg {
+  color: var(--success);
+}
+
+/* ---------- Skeleton rows ---------- */
+.task-row--skeleton:hover .task-row__inner {
+  background: none;
+}
+
+.task-row__skeleton-check {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+
+.task-row__skeleton-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 2px;
+}
+
+.task-row__skeleton-title {
+  height: 12px;
+}
+
+.task-row__skeleton-meta {
+  width: 90px;
+  height: 9px;
+}
+
+/* ---------- Phones ---------- */
+@media (max-width: 767px) {
+  .task-row__inner {
+    padding: 12px var(--space-1) 12px var(--space-3);
+  }
+
+  /* On phones, long titles wrap onto two lines instead of being cut off. */
+  .task-row__title-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+  }
+
+  .task-row__star {
+    margin-top: -9px;
+  }
+}

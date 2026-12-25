@@ -1,0 +1,101 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ------------------------------------------------------
+// ENUMS
+// ------------------------------------------------------
+
+// The stage a task is in.
+// "Overdue" is NOT stored here. It is calculated when reading data:
+// a task is overdue when dueDate is in the past AND status is not COMPLETED.
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+}
+
+// How important or time-sensitive a task is.
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+// ------------------------------------------------------
+// MODELS
+// ------------------------------------------------------
+
+// A single to-do item.
+model Task {
+  id          String       @id @default(uuid()) @db.Uuid
+  title       String       @db.VarChar(200)
+  description String?      @db.Text
+  status      TaskStatus   @default(PENDING)
+  priority    TaskPriority @default(MEDIUM)
+  isStarred   Boolean      @default(false)
+
+  // Due date and time together. Stored with timezone information.
+  dueDate DateTime? @db.Timestamptz(3)
+
+  // Filled in when the task is marked COMPLETED, cleared if reopened.
+  completedAt DateTime? @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  // Optional link to a category.
+  // If the category is deleted, categoryId becomes null and the task stays.
+  categoryId String?   @db.Uuid
+  category   Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  // All checklist items that belong to this task.
+  subtasks Subtask[]
+
+  // Find all tasks in a category quickly.
+  @@index([categoryId])
+  // Filter by status and sort or check by due date (used for overdue tasks).
+  @@index([status, dueDate])
+}
+
+// A group that tasks can be organised into, such as "Work" or "Personal".
+model Category {
+  id   String @id @default(uuid()) @db.Uuid
+  name String @unique @db.VarChar(50)
+
+  // Hex color code, for example "#6366F1".
+  color String @default("#6366F1") @db.VarChar(7)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  // All tasks that belong to this category.
+  tasks Task[]
+}
+
+// A small checklist step inside a task.
+model Subtask {
+  id          String   @id @default(uuid()) @db.Uuid
+  title       String   @db.VarChar(200)
+  isCompleted Boolean  @default(false)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  // Required link to the parent task.
+  // If the task is deleted, its subtasks are deleted too.
+  taskId String @db.Uuid
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  // Load all subtasks of a task quickly.
+  @@index([taskId])
+}
