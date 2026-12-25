@@ -15,7 +15,8 @@ function sortCategories(categories) {
 // How saving a task works:
 // 1. The change is shown on screen immediately.
 // 2. It is also written down in "unsavedChanges" until the server confirms it.
-// 3. If the connection fails, it stays in "unsavedChanges" so it can be retried.
+// 3. If the connection fails or we sent too many requests, it stays in
+//    "unsavedChanges" so it can be retried.
 // 4. If the server refuses it, the task goes back to its last confirmed version.
 export function useTaskData() {
   const [tasks, setTasks] = useState([]);
@@ -31,6 +32,8 @@ export function useTaskData() {
   const [saveStatuses, setSaveStatuses] = useState({});
   // The server's explanation when it refused a change.
   const [refusedMessage, setRefusedMessage] = useState("");
+  // Why the last failed save has to wait, or "" when it failed for another reason.
+  const [rateLimitMessage, setRateLimitMessage] = useState("");
   // How many changes were refused per task ID. Open text fields use it to reset themselves.
   const [refusalCounts, setRefusalCounts] = useState({});
 
@@ -261,9 +264,11 @@ export function useTaskData() {
         // An earlier edit may have been refused, but the newest one is saved.
         result = "saved";
       } catch (error) {
-        const isConnectionProblem = error.status === 0 || error.status >= 500;
+        const isRateLimited = error.status === 429;
+        const isTemporary = isRateLimited || error.status === 0 || error.status >= 500;
 
-        if (isConnectionProblem) {
+        if (isTemporary) {
+          setRateLimitMessage(isRateLimited ? error.message : "");
           // Keep the edit so the user can retry. Newer edits win over older ones.
           unsavedChangesRef.current[taskId] = {
             ...changes,
@@ -439,6 +444,7 @@ export function useTaskData() {
     refusedMessage,
     clearRefusedMessage: () => setRefusedMessage(""),
     refusalCounts,
+    rateLimitMessage,
     saveTaskChanges,
     retryFailedSaves,
     createTask,

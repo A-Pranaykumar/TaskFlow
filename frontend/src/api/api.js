@@ -1,8 +1,18 @@
 // All communication with the TaskFlow backend goes through this file.
 // Components never call fetch() directly; they call the small functions below.
 
-// VITE_API_URL can be set in a frontend .env file. Otherwise use the local backend.
-const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+// Decides where the backend is:
+// 1. VITE_API_URL, if it is set (for example in a frontend .env file).
+// 2. The local backend, while developing with "npm run dev".
+// 3. The same address as the website. A published website must never look for localhost.
+export function getApiBaseUrl(customUrl, isDevelopment) {
+  if (customUrl) {
+    return customUrl;
+  }
+  return isDevelopment ? "http://localhost:5000/api" : "/api";
+}
+
+const API_BASE_URL = getApiBaseUrl(import.meta.env.VITE_API_URL, import.meta.env.DEV);
 
 // Stop waiting for an answer after this long (in milliseconds).
 const REQUEST_TIMEOUT = 15000;
@@ -28,6 +38,53 @@ function createTimeoutError(method) {
   return new ApiError(message, 0, [], true);
 }
 
+// ------------------------------------------------------
+// TOO MANY REQUESTS (HTTP 429)
+// ------------------------------------------------------
+
+// How long to wait when the server doesn't say it, and the longest wait we accept (in seconds).
+const DEFAULT_COOLDOWN = 60;
+const MAX_COOLDOWN = 600;
+
+// Until this moment no request is sent. The limit counts all requests together,
+// so sending any other request would only make the waiting longer.
+let cooldownEndsAt = 0;
+
+// The Retry-After header contains seconds ("30") or a date ("Fri, 25 Dec 2026 06:30:00 GMT").
+function readRetryAfter(header) {
+  let seconds = DEFAULT_COOLDOWN;
+  if (header && /^\d+$/.test(header.trim())) {
+    seconds = Number(header);
+  } else if (header && !Number.isNaN(Date.parse(header))) {
+    seconds = Math.ceil((Date.parse(header) - Date.now()) / 1000);
+  }
+  return Math.min(Math.max(seconds, 1), MAX_COOLDOWN);
+}
+
+function startCooldown(retryAfterHeader) {
+  const endsAt = Date.now() + readRetryAfter(retryAfterHeader) * 1000;
+  // Two requests can be refused at the same time. The longest wait counts.
+  cooldownEndsAt = Math.max(cooldownEndsAt, endsAt);
+}
+
+function createRateLimitError() {
+  const seconds = Math.ceil((cooldownEndsAt - Date.now()) / 1000);
+  let waitingTime = seconds === 1 ? "1 second" : `${seconds} seconds`;
+  if (seconds > 90) {
+    waitingTime = `${Math.ceil(seconds / 60)} minutes`;
+  }
+  return new ApiError(
+    `Too many requests in a short time. Please wait ${waitingTime}, then try again.`,
+    429,
+    []
+  );
+}
+
+// Only for tests: each test starts without a waiting time.
+export function resetCooldown() {
+  cooldownEndsAt = 0;
+}
+
 // Reads the JSON body. If the server sent something else, treat it as empty.
 async function readPayload(response) {
   try {
@@ -44,6 +101,10 @@ async function readPayload(response) {
 // The one place where fetch() is called.
 // Every backend response looks like { success, data?, message?, errors? }.
 async function request(path, options = {}) {
+  if (Date.now() < cooldownEndsAt) {
+    throw createRateLimitError();
+  }
+
   const method = options.method || "GET";
   const fetchOptions = { method, headers: {} };
 
@@ -64,7 +125,11 @@ async function request(path, options = {}) {
       ...fetchOptions,
       signal: controller.signal,
     });
-    payload = await readPayload(response);
+    // A 429 answer can come from a firewall as JSON, HTML or plain text.
+    // We show our own message, so its body doesn't matter.
+    if (response.status !== 429) {
+      payload = await readPayload(response);
+    }
   } catch {
     if (controller.signal.aborted) {
       throw createTimeoutError(method);
@@ -73,6 +138,11 @@ async function request(path, options = {}) {
     throw new ApiError("Can't reach the server. Check that the backend is running.", 0, []);
   } finally {
     clearTimeout(timeoutId);
+  }
+
+  if (response.status === 429) {
+    startCooldown(response.headers.get("Retry-After"));
+    throw createRateLimitError();
   }
 
   if (!response.ok || payload === null || payload.success === false) {

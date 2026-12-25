@@ -6,6 +6,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
 import { afterEach, vi } from "vitest";
+import { resetCooldown } from "../src/api/api.js";
 import { blockRequest, takeUnexpectedRequests } from "./helpers/mockApi.js";
 
 // ------------------------------------------------------
@@ -43,6 +44,8 @@ afterEach(() => {
   // Remove the rendered components and saved preferences.
   cleanup();
   window.localStorage.clear();
+  // A waiting time after "too many requests" must not block the next test.
+  resetCooldown();
 
   // The app catches network errors, which could hide a forgotten answer.
   // So we check here and fail the test if an unprepared request was made.

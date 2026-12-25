@@ -73,7 +73,10 @@ function App() {
   const [highlightedTaskId, setHighlightedTaskId] = useState(null);
   // openCount goes up each time a window opens. It is used as the window's key,
   // so React always starts with a new, empty form.
-  const [addTaskDialog, setAddTaskDialog] = useState({ isOpen: false, openCount: 0 });
+  const [addTaskDialog, setAddTaskDialog] = useState({ isOpen: false, openCount: 0, draft: null });
+  // New tasks that could not be added: [{ id, title, dueDate, errorMessage }].
+  // They stay on the page until the user adds or discards them.
+  const [failedTasks, setFailedTasks] = useState([]);
   const [categoryDialog, setCategoryDialog] = useState({
     isOpen: false,
     category: null,
@@ -111,6 +114,18 @@ function App() {
   const selectedTask = tasks.find((task) => task.id === selectedTaskId) || null;
   const hasFailedSaves = Object.values(data.saveStatuses).includes("error");
 
+  // Explains why edits are not saved yet.
+  let unsavedDetail = "Check your connection. Your edits are kept on this page.";
+  if (data.rateLimitMessage) {
+    unsavedDetail = `${data.rateLimitMessage} Your edits are kept on this page.`;
+  }
+
+  // The message inside the task details, which cover the page.
+  let detailsMessage = data.refusedMessage;
+  if (!detailsMessage && data.rateLimitMessage && data.saveStatuses[selectedTaskId] === "error") {
+    detailsMessage = unsavedDetail;
+  }
+
   // Adding a task from "Today" or "Tomorrow" suggests that day.
   const todayKey = getDateKey(now);
   let defaultDateKey = "";
@@ -127,6 +142,17 @@ function App() {
   function showNotice(newNotice) {
     // A new id makes React create a fresh message with a fresh timer.
     setNotice({ id: Date.now(), ...newNotice });
+  }
+
+  // Runs a change that a window asked for. The window shows an error itself, but the user
+  // may have closed it before the answer arrived. So the error is shown on the page as well.
+  async function runWithNotice(action, failureMessage) {
+    try {
+      return await action();
+    } catch (error) {
+      showNotice({ type: "error", message: failureMessage, detail: error.message });
+      throw error;
+    }
   }
 
   function expandGroup(groupId) {
@@ -236,8 +262,22 @@ function App() {
   function openAddTask() {
     // Tasks must be loaded first, otherwise the new one could be overwritten.
     if (isReady) {
-      setAddTaskDialog((current) => ({ isOpen: true, openCount: current.openCount + 1 }));
+      openAddTaskDialog(null);
     }
+  }
+
+  function openAddTaskDialog(draft) {
+    setAddTaskDialog((current) => ({ isOpen: true, openCount: current.openCount + 1, draft }));
+  }
+
+  function removeFailedTask(id) {
+    setFailedTasks((current) => current.filter((task) => task.id !== id));
+  }
+
+  // Opens the window again with everything the user entered.
+  function handleEditFailedTask(failedTask) {
+    removeFailedTask(failedTask.id);
+    openAddTaskDialog(failedTask);
   }
 
   function closeAddTask() {
@@ -261,12 +301,17 @@ function App() {
       taskData.dueDate = dueDate;
     }
 
+    // Each opened window can have one failed task. Trying again replaces it.
+    const failedTaskId = addTaskDialog.openCount;
+    removeFailedTask(failedTaskId);
+
     let newTask;
     try {
       newTask = await data.createTask(taskData);
     } catch (error) {
-      // Also show it on the page, in case the user already closed the window.
-      showNotice({ type: "error", message: `"${title}" was not added.`, detail: error.message });
+      // Also keep it on the page, in case the user closes the window.
+      const failedTask = { id: failedTaskId, title, dueDate, errorMessage: error.message };
+      setFailedTasks((current) => [...current, failedTask]);
       throw error;
     }
 
@@ -358,13 +403,16 @@ function App() {
   }
 
   async function handleSaveCategory(categoryData) {
+    const failureMessage = `Category "${categoryData.name}" was not saved.`;
+
     if (categoryDialog.category) {
-      await data.updateCategory(categoryDialog.category.id, categoryData);
+      const categoryId = categoryDialog.category.id;
+      await runWithNotice(() => data.updateCategory(categoryId, categoryData), failureMessage);
       return;
     }
 
     // A new category is immediately used for the task that is open.
-    const newCategory = await data.createCategory(categoryData);
+    const newCategory = await runWithNotice(() => data.createCategory(categoryData), failureMessage);
     if (selectedTaskId) {
       data.saveTaskChanges(selectedTaskId, { categoryId: newCategory.id });
     }
@@ -479,10 +527,22 @@ function App() {
                   <Notice
                     type="error"
                     message="Some changes aren't saved yet."
-                    detail="Check your connection. Your edits are kept on this page."
+                    detail={unsavedDetail}
                     actions={[{ label: "Retry", onClick: data.retryFailedSaves }]}
                   />
                 )}
+                {failedTasks.map((task) => (
+                  <Notice
+                    key={task.id}
+                    type="error"
+                    message={`"${task.title}" was not added.`}
+                    detail={task.errorMessage}
+                    actions={[
+                      { label: "Edit again", onClick: () => handleEditFailedTask(task) },
+                      { label: "Discard", onClick: () => removeFailedTask(task.id) },
+                    ]}
+                  />
+                ))}
                 {data.refusedMessage && (
                   <Notice
                     type="error"
@@ -533,6 +593,7 @@ function App() {
         onCreate={handleCreateTask}
         defaultDateKey={defaultDateKey}
         now={now}
+        draft={addTaskDialog.draft}
       />
 
       <Modal
@@ -553,7 +614,7 @@ function App() {
             task={selectedTask}
             categories={categories}
             now={now}
-            errorMessage={data.refusedMessage}
+            errorMessage={detailsMessage}
             refusalCount={data.refusalCounts[selectedTask.id]}
             onSave={(changes, delay) => data.saveTaskChanges(selectedTask.id, changes, delay)}
             onToggleComplete={handleToggleFromDetails}
@@ -561,10 +622,26 @@ function App() {
             onCreateCategory={() => openCategoryDialog(null)}
             onEditCategory={openCategoryDialog}
             subtaskActions={{
-              create: (title) => data.createSubtask(selectedTask.id, title),
-              toggle: (subtask) => data.toggleSubtask(selectedTask.id, subtask),
-              rename: (subtask, title) => data.renameSubtask(selectedTask.id, subtask, title),
-              remove: (subtask) => data.deleteSubtask(selectedTask.id, subtask),
+              create: (title) =>
+                runWithNotice(
+                  () => data.createSubtask(selectedTask.id, title),
+                  `Subtask "${title}" was not added.`
+                ),
+              toggle: (subtask) =>
+                runWithNotice(
+                  () => data.toggleSubtask(selectedTask.id, subtask),
+                  `Subtask "${subtask.title}" was not changed.`
+                ),
+              rename: (subtask, title) =>
+                runWithNotice(
+                  () => data.renameSubtask(selectedTask.id, subtask, title),
+                  `Subtask was not renamed to "${title}".`
+                ),
+              remove: (subtask) =>
+                runWithNotice(
+                  () => data.deleteSubtask(selectedTask.id, subtask),
+                  `Subtask "${subtask.title}" was not deleted.`
+                ),
             }}
           />
         )}

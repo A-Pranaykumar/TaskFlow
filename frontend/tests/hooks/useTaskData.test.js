@@ -7,6 +7,7 @@ import {
   getRequestBodies,
   mockApi,
   neverAnswer,
+  tooManyRequests,
 } from "../helpers/mockApi.js";
 import { makeCategory, makeSubtask, makeTask } from "../helpers/testData.js";
 
@@ -277,6 +278,112 @@ describe("saving a task", () => {
     act(() => result.current.retryFailedSaves());
     await passTime();
     expect(isWarningShown()).toBe(false);
+  });
+});
+
+// ------------------------------------------------------
+// TOO MANY REQUESTS (HTTP 429)
+// ------------------------------------------------------
+
+describe("after too many requests", () => {
+  const NOW = new Date("2026-12-25T06:30:00Z").getTime();
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: NOW });
+  });
+
+  test("edits are kept, combined with newer ones, and sent only after pressing Retry", async () => {
+    const answer = Promise.withResolvers();
+    const saveAnswers = [() => answer.promise, (body) => makeTask(body)];
+    const { result } = await loadHook({
+      answers: { [SAVE_TASK]: (body) => saveAnswers.shift()(body) },
+    });
+
+    act(() => result.current.saveTaskChanges("task-1", { title: "First", priority: "HIGH" }));
+    await passTime();
+    // The user keeps editing while the first request is still running.
+    act(() => result.current.saveTaskChanges("task-1", { title: "Second" }));
+    await passTime();
+    answer.resolve(tooManyRequests("30"));
+    await passTime();
+
+    expect(result.current.tasks[0]).toMatchObject({ title: "Second", priority: "HIGH" });
+    expect(result.current.saveStatuses["task-1"]).toBe("error");
+    expect(result.current.rateLimitMessage).toContain("Please wait 30 seconds");
+    expect(result.current.refusedMessage).toBe("");
+
+    // Editing and pressing Retry too early send nothing and lose nothing.
+    act(() => result.current.saveTaskChanges("task-1", { title: "Third" }));
+    await passTime();
+    act(() => result.current.retryFailedSaves());
+    await passTime();
+    expect(getRequestBodies(SAVE_TASK)).toHaveLength(1);
+    expect(result.current.tasks[0].title).toBe("Third");
+    expect(result.current.saveStatuses["task-1"]).toBe("error");
+
+    // When the waiting time is over, nothing happens until the user presses Retry.
+    await passTime(30000);
+    expect(getRequestBodies(SAVE_TASK)).toHaveLength(1);
+    act(() => result.current.retryFailedSaves());
+    await passTime();
+
+    expect(getRequestBodies(SAVE_TASK)[1]).toEqual({ title: "Third", priority: "HIGH" });
+    expect(result.current.saveStatuses["task-1"]).toBe("saved");
+    // The list was never loaded again, because nothing was refused for good.
+    expect(getRequestBodies("GET /tasks")).toHaveLength(1);
+  });
+
+  test("a later connection problem no longer mentions waiting", async () => {
+    const saveAnswers = [() => tooManyRequests("5"), failToConnect];
+    const { result } = await loadHook({ answers: { [SAVE_TASK]: () => saveAnswers.shift()() } });
+    act(() => result.current.saveTaskChanges("task-1", { title: "New" }));
+    await passTime();
+    expect(result.current.rateLimitMessage).not.toBe("");
+
+    await passTime(5000);
+    act(() => result.current.retryFailedSaves());
+    await passTime();
+
+    expect(result.current.saveStatuses["task-1"]).toBe("error");
+    expect(result.current.rateLimitMessage).toBe("");
+  });
+
+  test("a new task is sent only once and never by itself", async () => {
+    const { result } = await loadHook({ answers: { "POST /tasks": () => tooManyRequests("30") } });
+
+    await expectToFail(() => result.current.createTask({ title: "New" }), "Please wait 30 seconds");
+    await expectToFail(() => result.current.createTask({ title: "New" }), "Too many requests");
+    await passTime(60000);
+
+    expect(getRequestBodies("POST /tasks")).toEqual([{ title: "New" }]);
+    expect(result.current.tasks).toHaveLength(1);
+  });
+
+  test("a task that can't be deleted yet stays, together with its edits", async () => {
+    const { result } = await loadHook({
+      answers: { "DELETE /tasks/task-1": () => tooManyRequests("30") },
+    });
+    act(() => result.current.saveTaskChanges("task-1", { title: "New" }, 600));
+
+    await expectToFail(() => result.current.deleteTask("task-1"), "Too many requests");
+    await passTime();
+
+    expect(result.current.tasks[0].title).toBe("New");
+    expect(result.current.saveStatuses["task-1"]).toBe("error");
+    expect(getRequestBodies(SAVE_TASK)).toEqual([]);
+  });
+
+  test("loading explains the waiting time and can be tried again", async () => {
+    const loadAnswers = [tooManyRequests("30"), [makeTask()]];
+    const { result } = await loadHook({ answers: { "GET /tasks": () => loadAnswers.shift() } });
+    expect(result.current.loadStatus).toBe("error");
+    expect(result.current.loadError).toContain("Please wait 30 seconds");
+
+    await passTime(30000);
+    act(() => result.current.retryLoading());
+    await passTime();
+
+    expect(result.current.loadStatus).toBe("ready");
   });
 });
 

@@ -52,6 +52,9 @@ export function mockApi(answers) {
       data = await data(body, options.signal);
     }
 
+    if (data?.isRateLimited) {
+      return createRateLimitResponse(data);
+    }
     if (data?.isError) {
       return createResponse(data.status, data.payload);
     }
@@ -63,6 +66,22 @@ export function mockApi(answers) {
 // An answer in which the backend refuses the request.
 export function apiError(status, message, errors) {
   return { isError: true, status, payload: { success: false, message, errors } };
+}
+
+// An answer of a firewall that received too many requests.
+// retryAfter is the value of the Retry-After header. bodyText can be JSON, HTML or plain text.
+export function tooManyRequests(retryAfter, bodyText = "Too Many Requests") {
+  return { isRateLimited: true, retryAfter, bodyText };
+}
+
+function createRateLimitResponse({ retryAfter, bodyText }) {
+  return {
+    ok: false,
+    status: 429,
+    headers: new Headers(retryAfter === undefined ? {} : { "Retry-After": retryAfter }),
+    // Fails for HTML and plain text, like a real response.
+    json: async () => JSON.parse(bodyText),
+  };
 }
 
 // An answer that behaves as if the server can't be reached.

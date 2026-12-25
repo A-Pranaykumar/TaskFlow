@@ -1,8 +1,9 @@
 import app from "./app.js";
+import prisma from "./config/prisma.js";
+import { settings } from "./config/settings.js";
+import { startServer } from "./startServer.js";
 
-// Use the PORT from the environment (hosting platforms set this), or 5000 locally.
-const PORT = process.env.PORT || 5000;
-
-app.listen(PORT, () => {
-  console.log(`TaskFlow API running on http://localhost:${PORT}`);
+startServer(app, {
+  port: settings.port,
+  disconnectDatabase: () => prisma.$disconnect(),
 });

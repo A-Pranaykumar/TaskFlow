@@ -13,7 +13,7 @@ if (!process.env.DATABASE_URL?.startsWith("postgresql://test:test@127.0.0.1:1/")
 // Vitest moves vi.mock() calls to the top of the file, so these
 // replacements are active before any test imports the Express app.
 
-// app.js imports "dotenv/config", which would load the real .env file.
+// settings.js imports "dotenv/config", which would load the real .env file.
 vi.mock("dotenv/config", () => ({}));
 
 // Every file that imports config/prisma.js receives the fake database instead.

@@ -9,6 +9,8 @@ import {
   buildDueDateIso,
   formatDueLabel,
   getDateKey,
+  getTimeValue,
+  hasSpecificTime,
   isUsableDateKey,
 } from "../utils/dateUtils.js";
 import { parseTaskText } from "../utils/parseTaskText.js";
@@ -16,12 +18,28 @@ import { getGroupLabel, getTaskGroupId } from "../utils/taskGroups.js";
 import { TITLE_MAX_LENGTH } from "../utils/taskUtils.js";
 import "./AddTaskDialog.css";
 
+// Splits a saved due date into the parts used by the date and time fields.
+function getPickedDate(dueDate) {
+  const date = new Date(dueDate);
+  return {
+    dateKey: getDateKey(date),
+    time: hasSpecificTime(dueDate) ? getTimeValue(date) : "",
+  };
+}
+
 // The "New task" window (a bottom sheet on phones).
-function AddTaskDialog({ isOpen, onClose, onCreate, defaultDateKey, now }) {
+// draft: { title, dueDate } of a task that could not be added earlier, or null.
+function AddTaskDialog({ isOpen, onClose, onCreate, defaultDateKey, now, draft = null }) {
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="New task">
-      {/* The form is created again each time the window opens, so it always starts empty. */}
-      <AddTaskForm onClose={onClose} onCreate={onCreate} defaultDateKey={defaultDateKey} now={now} />
+      {/* The form is created again each time the window opens, so no old text is left. */}
+      <AddTaskForm
+        onClose={onClose}
+        onCreate={onCreate}
+        defaultDateKey={draft ? "" : defaultDateKey}
+        now={now}
+        draft={draft}
+      />
     </Modal>
   );
 }
@@ -30,12 +48,16 @@ function AddTaskDialog({ isOpen, onClose, onCreate, defaultDateKey, now }) {
 // 1. The user picked it with a button or date field ("pickedDate").
 // 2. The user typed it, for example "tomorrow 5pm".
 // 3. The view the dialog was opened from, for example Today ("fallbackDateKey").
-function AddTaskForm({ onClose, onCreate, defaultDateKey, now }) {
-  const [text, setText] = useState("");
-  const [pickedDate, setPickedDate] = useState(null); // { dateKey, time } or null
+function AddTaskForm({ onClose, onCreate, defaultDateKey, now, draft }) {
+  const [text, setText] = useState(draft ? draft.title : "");
+  // { dateKey, time } or null
+  const [pickedDate, setPickedDate] = useState(() => {
+    return draft?.dueDate ? getPickedDate(draft.dueDate) : null;
+  });
   const [fallbackDateKey, setFallbackDateKey] = useState(defaultDateKey);
   // Becomes true when the user removes the suggestion: the typed words stay in the title.
-  const [isRecognitionOff, setIsRecognitionOff] = useState(false);
+  // The date of a draft was already found earlier, so its title must stay as it is.
+  const [isRecognitionOff, setIsRecognitionOff] = useState(draft !== null);
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);

@@ -4,6 +4,7 @@ import {
   isValidUuid,
   isPlainObject,
   findUnknownFields,
+  checkNullCharacters,
   checkRequiredText,
   parseDateTime,
 } from "../utils/validators.js";
@@ -126,6 +127,8 @@ function validateTaskBody(body, isCreating) {
       errors.push("description must be a string or null");
     } else if (body.description.trim().length > DESCRIPTION_MAX_LENGTH) {
       errors.push(`description must be ${DESCRIPTION_MAX_LENGTH} characters or fewer`);
+    } else if (checkNullCharacters(body.description, "description")) {
+      errors.push(checkNullCharacters(body.description, "description"));
     } else {
       const trimmedDescription = body.description.trim();
       taskData.description = trimmedDescription === "" ? null : trimmedDescription;
@@ -210,6 +213,11 @@ function validateTaskQuery(query) {
 
   if (query.search !== undefined && query.search.length > SEARCH_MAX_LENGTH) {
     errors.push(`search must be ${SEARCH_MAX_LENGTH} characters or fewer`);
+  }
+
+  const searchError = checkNullCharacters(query.search || "", "search");
+  if (searchError) {
+    errors.push(searchError);
   }
 
   if (query.status !== undefined && !TASK_STATUSES.includes(query.status)) {

@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as api from "../../src/api/api.js";
-import { apiError, failToConnect, mockApi, neverAnswer } from "../helpers/mockApi.js";
+import {
+  apiError,
+  failToConnect,
+  mockApi,
+  neverAnswer,
+  tooManyRequests,
+} from "../helpers/mockApi.js";
 
 const BASE_URL = "http://taskflow-test.invalid/api";
 
@@ -51,6 +57,14 @@ describe("every function sends the right request and returns the data", () => {
   });
 });
 
+test.each([
+  ["a custom address", "https://api.example.com/api", true, "https://api.example.com/api"],
+  ["the local backend during development", undefined, true, "http://localhost:5000/api"],
+  ["its own address when published, never localhost", undefined, false, "/api"],
+])("uses %s", (description, customUrl, isDevelopment, expected) => {
+  expect(api.getApiBaseUrl(customUrl, isDevelopment)).toBe(expected);
+});
+
 describe("requests that take too long", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -85,6 +99,76 @@ describe("requests that take too long", () => {
     await api.fetchTasks("");
 
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("too many requests (429)", () => {
+  const NOW = new Date("2026-12-25T06:30:00Z");
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test.each([
+    ["JSON", '{"success":false,"message":"Firewall details","errors":["Blocked"]}'],
+    ["HTML", "<!doctype html><h1>429</h1>"],
+    ["plain text", "Too Many Requests"],
+    ["nothing", ""],
+  ])("shows our own message when the firewall sends %s", async (description, bodyText) => {
+    mockApi({ "GET /tasks": tooManyRequests("30", bodyText) });
+
+    await expect(api.fetchTasks("")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 429,
+      message: "Too many requests in a short time. Please wait 30 seconds, then try again.",
+      details: [],
+    });
+  });
+
+  test.each([
+    ["seconds", "1", "1 second,"],
+    ["a longer time", "120", "2 minutes,"],
+    ["a date", "Fri, 25 Dec 2026 06:30:45 GMT", "45 seconds,"],
+    ["a date in the past", "Fri, 25 Dec 2026 06:00:00 GMT", "1 second,"],
+    ["an extreme time", "999999", "10 minutes,"],
+    ["something unreadable", "soon", "60 seconds,"],
+    ["no header", undefined, "60 seconds,"],
+  ])("Retry-After with %s", async (description, retryAfter, expected) => {
+    mockApi({ "GET /tasks": tooManyRequests(retryAfter) });
+
+    await expect(api.fetchTasks("")).rejects.toThrow(`Please wait ${expected}`);
+  });
+
+  test("sends nothing while waiting, and works again afterwards", async () => {
+    mockApi({
+      "GET /tasks": tooManyRequests("30"),
+      "POST /tasks": { id: "new-task" },
+    });
+    await expect(api.fetchTasks("")).rejects.toMatchObject({ status: 429 });
+
+    vi.setSystemTime(NOW.getTime() + 20 * 1000);
+    await expect(api.createTask({ title: "A" })).rejects.toThrow("Please wait 10 seconds");
+    expect(window.fetch).toHaveBeenCalledOnce();
+
+    vi.setSystemTime(NOW.getTime() + 30 * 1000);
+    // Nothing is sent again by itself. This is a new call.
+    expect(window.fetch).toHaveBeenCalledOnce();
+    await expect(api.createTask({ title: "A" })).resolves.toEqual({ id: "new-task" });
+    expect(window.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test("the longest waiting time counts when two requests are refused", async () => {
+    mockApi({ "GET /tasks": tooManyRequests("50"), "GET /categories": tooManyRequests("5") });
+
+    const results = await Promise.allSettled([api.fetchTasks(""), api.fetchCategories()]);
+
+    expect(results.map((result) => result.reason.status)).toEqual([429, 429]);
+    expect(window.fetch).toHaveBeenCalledTimes(2);
+    await expect(api.fetchTasks("")).rejects.toThrow("Please wait 50 seconds");
   });
 });
 
