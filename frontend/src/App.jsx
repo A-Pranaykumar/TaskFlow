@@ -71,8 +71,14 @@ function App() {
 
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [highlightedTaskId, setHighlightedTaskId] = useState(null);
-  const [isAddTaskOpen, setIsAddTaskOpen] = useState(false);
-  const [categoryDialog, setCategoryDialog] = useState({ isOpen: false, category: null });
+  // openCount goes up each time a window opens. It is used as the window's key,
+  // so React always starts with a new, empty form.
+  const [addTaskDialog, setAddTaskDialog] = useState({ isOpen: false, openCount: 0 });
+  const [categoryDialog, setCategoryDialog] = useState({
+    isOpen: false,
+    category: null,
+    openCount: 0,
+  });
   const [confirmDialog, setConfirmDialog] = useState(null);
 
   // The message in the toolbar: { id, type, message, detail, actions } or null.
@@ -230,8 +236,12 @@ function App() {
   function openAddTask() {
     // Tasks must be loaded first, otherwise the new one could be overwritten.
     if (isReady) {
-      setIsAddTaskOpen(true);
+      setAddTaskDialog((current) => ({ isOpen: true, openCount: current.openCount + 1 }));
     }
+  }
+
+  function closeAddTask() {
+    setAddTaskDialog((current) => ({ ...current, isOpen: false }));
   }
 
   function openTaskDetails(taskId) {
@@ -334,8 +344,17 @@ function App() {
   // CATEGORIES
   // ======================================================
 
+  // category is null when creating a new one.
+  function openCategoryDialog(category) {
+    setCategoryDialog((current) => ({
+      isOpen: true,
+      category,
+      openCount: current.openCount + 1,
+    }));
+  }
+
   function closeCategoryDialog() {
-    setCategoryDialog({ isOpen: false, category: null });
+    setCategoryDialog((current) => ({ ...current, isOpen: false, category: null }));
   }
 
   async function handleSaveCategory(categoryData) {
@@ -508,8 +527,9 @@ function App() {
 
       {/* ---------- Windows on top of the page ---------- */}
       <AddTaskDialog
-        isOpen={isAddTaskOpen}
-        onClose={() => setIsAddTaskOpen(false)}
+        key={`add-task-${addTaskDialog.openCount}`}
+        isOpen={addTaskDialog.isOpen}
+        onClose={closeAddTask}
         onCreate={handleCreateTask}
         defaultDateKey={defaultDateKey}
         now={now}
@@ -534,11 +554,12 @@ function App() {
             categories={categories}
             now={now}
             errorMessage={data.refusedMessage}
+            refusalCount={data.refusalCounts[selectedTask.id]}
             onSave={(changes, delay) => data.saveTaskChanges(selectedTask.id, changes, delay)}
             onToggleComplete={handleToggleFromDetails}
             onDelete={() => requestDeleteTask(selectedTask)}
-            onCreateCategory={() => setCategoryDialog({ isOpen: true, category: null })}
-            onEditCategory={(category) => setCategoryDialog({ isOpen: true, category })}
+            onCreateCategory={() => openCategoryDialog(null)}
+            onEditCategory={openCategoryDialog}
             subtaskActions={{
               create: (title) => data.createSubtask(selectedTask.id, title),
               toggle: (subtask) => data.toggleSubtask(selectedTask.id, subtask),
@@ -550,6 +571,7 @@ function App() {
       </Modal>
 
       <CategoryDialog
+        key={`category-${categoryDialog.openCount}`}
         isOpen={categoryDialog.isOpen}
         category={categoryDialog.category}
         categories={categories}

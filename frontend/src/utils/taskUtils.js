@@ -24,17 +24,18 @@ export const SORT_OPTIONS = [
   { value: "recentlyAdded", label: "Recently added" },
 ];
 
+// Screen readers read the label, because a code like "#1C7ED6" says nothing.
 export const CATEGORY_COLORS = [
-  "#1C7ED6",
-  "#6C55C5",
-  "#6366F1",
-  "#0E9F9A",
-  "#2F9E44",
-  "#5C940D",
-  "#D6336C",
-  "#AE3EC9",
-  "#862E9C",
-  "#64748B",
+  { value: "#1C7ED6", label: "Blue" },
+  { value: "#6C55C5", label: "Purple" },
+  { value: "#6366F1", label: "Indigo" },
+  { value: "#0E9F9A", label: "Teal" },
+  { value: "#2F9E44", label: "Green" },
+  { value: "#5C940D", label: "Olive" },
+  { value: "#D6336C", label: "Pink" },
+  { value: "#AE3EC9", label: "Magenta" },
+  { value: "#862E9C", label: "Plum" },
+  { value: "#64748B", label: "Gray" },
 ];
 
 // The backend's limits, repeated here so forms can warn before sending.

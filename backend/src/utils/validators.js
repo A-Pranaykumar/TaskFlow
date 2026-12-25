@@ -52,6 +52,14 @@ export function parseDateTime(value) {
     return null;
   }
 
+  // JavaScript can silently turn 30 February into 2 March, so check the day ourselves.
+  const [year, month, day] = value.slice(0, 10).split("-").map(Number);
+  // Day 0 of the next month is the last day of this month (28, 29, 30 or 31).
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (day > daysInMonth) {
+    return null;
+  }
+
   const date = new Date(value);
 
   // new Date() gives an "Invalid Date" for impossible values like month 13.

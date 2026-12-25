@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import { apiError, failToConnect, getRequestBodies } from "../helpers/mockApi.js";
 import { queryTaskGroup, renderApp } from "../helpers/renderApp.js";
-import { makeSubtask, makeTask } from "../helpers/testData.js";
+import { makeCategory, makeSubtask, makeTask } from "../helpers/testData.js";
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-25T12:00:00+05:30") });
@@ -85,6 +85,74 @@ describe("saving", () => {
 
     await user.click(screen.getByRole("button", { name: "OK" }));
     expect(screen.queryByText("A change couldn't be saved.")).not.toBeInTheDocument();
+  });
+});
+
+test("a refused name is also replaced in the open details, even when loading fails", async () => {
+  const loadAnswers = [() => [milk], failToConnect];
+  const { user } = await renderApp({
+    answers: {
+      "GET /tasks": () => loadAnswers.shift()(),
+      [SAVE_TASK]: () => apiError(400, "Validation failed", ["title is wrong"]),
+    },
+  });
+
+  await user.click(screen.getByText("Buy milk"));
+  const details = screen.getByRole("dialog", { name: "Task details" });
+  await user.type(within(details).getByLabelText("Task name"), " and bread");
+
+  // Saving starts a moment after the last letter, so wait a little longer than usual.
+  expect(await within(details).findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent(
+    "title is wrong"
+  );
+  expect(within(details).getByLabelText("Task name")).toHaveValue("Buy milk");
+  expect(within(queryTaskGroup("Today")).getByText("Buy milk")).toBeInTheDocument();
+});
+
+describe("a slow answer does not close a window that was opened later", () => {
+  test("New task", async () => {
+    const answer = Promise.withResolvers();
+    const { user } = await renderApp({ answers: { "POST /tasks": () => answer.promise } });
+
+    await user.keyboard("n");
+    await user.keyboard("First{Enter}");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await waitUntilGone(() => screen.queryByRole("dialog"));
+    await user.keyboard("n");
+    await user.keyboard("Second");
+
+    answer.resolve(makeTask({ id: "new-task", title: "First" }));
+
+    expect(await screen.findByText("Added without a date")).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "New task" });
+    expect(within(dialog).getByLabelText("Task name")).toHaveValue("Second");
+    expect(within(dialog).getByRole("button", { name: "Add task" })).toBeEnabled();
+  });
+
+  test("New category", async () => {
+    const answer = Promise.withResolvers();
+    const home = makeCategory({ id: "home", name: "Home" });
+    const { user } = await renderApp({
+      tasks: [milk],
+      answers: {
+        "POST /categories": () => answer.promise,
+        [SAVE_TASK]: (body) => ({ ...milk, ...body, category: home }),
+      },
+    });
+
+    await user.click(screen.getByText("Buy milk"));
+    await user.click(screen.getByRole("button", { name: "New category" }));
+    await user.keyboard("Home{Enter}");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitUntilGone(() => screen.queryByRole("dialog", { name: "New category" }));
+    await user.click(screen.getByRole("button", { name: "New category" }));
+    await user.keyboard("Work");
+
+    answer.resolve(home);
+
+    expect(await within(queryTaskGroup("Today")).findByText("Home")).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "New category" });
+    expect(within(dialog).getByLabelText("Name")).toHaveValue("Work");
   });
 });
 

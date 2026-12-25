@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import CategoryDialog from "../../src/components/CategoryDialog.jsx";
 import ConfirmDialog from "../../src/components/ConfirmDialog.jsx";
@@ -40,8 +40,8 @@ describe("CategoryDialog", () => {
     expect(nameField).toHaveFocus();
 
     await user.keyboard("  Health ");
-    await user.click(getButton("Color #2F9E44"));
-    expect(getButton("Color #2F9E44")).toHaveAttribute("aria-pressed", "true");
+    await user.click(getButton("Green"));
+    expect(getButton("Green")).toHaveAttribute("aria-pressed", "true");
     await user.click(getButton("Create"));
 
     expect(onSave).toHaveBeenCalledExactlyOnceWith({ name: "Health", color: "#2F9E44" });
@@ -53,6 +53,8 @@ describe("CategoryDialog", () => {
     await user.keyboard("Health");
 
     fireEvent.change(screen.getByLabelText("Custom color"), { target: { value: "#abcdef" } });
+    // Screen readers hear that this color is the chosen one.
+    expect(screen.getByLabelText("Custom color, selected")).toBeInTheDocument();
     await user.click(getButton("Create"));
 
     expect(onSave).toHaveBeenCalledWith({ name: "Health", color: "#ABCDEF" });
@@ -72,11 +74,21 @@ describe("CategoryDialog", () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
+  test("a name error is announced, and the cursor returns to the name", async () => {
+    const { user, nameField } = renderDialog();
+
+    await user.click(getButton("Create"));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Please enter a name.");
+    expect(nameField).toHaveAccessibleDescription("Please enter a name.");
+    expect(nameField).toHaveFocus();
+  });
+
   test("editing starts with the current values and may keep the same name", async () => {
     const { user, onSave, nameField } = renderDialog({ category: work });
     expect(screen.getByRole("dialog", { name: "Edit category" })).toBeInTheDocument();
     expect(nameField).toHaveValue("Work");
-    expect(getButton("Color #D6336C")).toHaveAttribute("aria-pressed", "true");
+    expect(getButton("Pink")).toHaveAttribute("aria-pressed", "true");
 
     await user.click(getButton("Save"));
 
@@ -179,6 +191,38 @@ describe("ConfirmDialog", () => {
     expect(onConfirm).toHaveBeenCalledOnce();
     expect(getButton("Cancel")).toBeDisabled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test("can't be closed by accident while it is working", async () => {
+    const answer = Promise.withResolvers();
+    const { user, onClose } = renderDialog(vi.fn(() => answer.promise));
+    const dialog = screen.getByRole("dialog");
+    await user.click(getButton("Delete task"));
+
+    // Try the close button, the area next to the window, and Escape.
+    expect(getButton("Close")).toBeDisabled();
+    await user.click(document.querySelector(".modal__backdrop"));
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Some browsers close the dialog anyway. Then it opens again.
+    dialog.open = false;
+    fireEvent(dialog, new Event("close"));
+    expect(dialog.open).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+
+    answer.resolve();
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+
+  test("can be closed again after the action failed", async () => {
+    const { user, onClose } = renderDialog(vi.fn().mockRejectedValue(new Error("No connection.")));
+    await user.click(getButton("Delete task"));
+    await screen.findByRole("alert");
+
+    await user.click(getButton("Close"));
+
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   test("stays open and shows why the action failed", async () => {

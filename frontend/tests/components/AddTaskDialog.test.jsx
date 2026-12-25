@@ -115,8 +115,18 @@ describe("the due date", () => {
   test("can be removed, and the words then stay in the title", async () => {
     const { user, onCreate } = renderDialog();
 
-    await user.keyboard("Read USA Today");
+    await user.keyboard("Write about today");
     await user.click(getButton(/Remove the due date/));
+    await user.keyboard("{Enter}");
+
+    expect(onCreate).toHaveBeenCalledWith({ title: "Write about today", dueDate: null });
+  });
+
+  test("a name such as USA Today is not a date", async () => {
+    const { user, onCreate } = renderDialog();
+
+    await user.keyboard("Read USA Today");
+    expect(screen.queryByRole("button", { name: /Remove the due date/ })).not.toBeInTheDocument();
     await user.keyboard("{Enter}");
 
     expect(onCreate).toHaveBeenCalledWith({ title: "Read USA Today", dueDate: null });

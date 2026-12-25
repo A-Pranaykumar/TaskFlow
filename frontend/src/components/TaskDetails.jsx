@@ -53,6 +53,7 @@ function TaskDetails({
   categories,
   now,
   errorMessage,
+  refusalCount = 0,
   onSave,
   onToggleComplete,
   onDelete,
@@ -64,7 +65,18 @@ function TaskDetails({
   const [descriptionDraft, setDescriptionDraft] = useState(task.description || "");
   const [dateDraft, setDateDraft] = useState(() => getSavedDate(task));
   const [timeDraft, setTimeDraft] = useState(() => getSavedTime(task));
+  const [seenRefusalCount, setSeenRefusalCount] = useState(refusalCount);
   const titleRef = useRef(null);
+
+  // The server refused a change, so the task went back to its last saved version.
+  // Show that version in the fields too. Newer edits are already part of "task".
+  if (refusalCount !== seenRefusalCount) {
+    setSeenRefusalCount(refusalCount);
+    setTitleDraft(task.title);
+    setDescriptionDraft(task.description || "");
+    setDateDraft(getSavedDate(task));
+    setTimeDraft(getSavedTime(task));
+  }
 
   const isCompleted = isTaskCompleted(task);
   const isTitleEmpty = titleDraft.trim() === "";

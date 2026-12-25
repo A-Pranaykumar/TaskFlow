@@ -344,6 +344,16 @@ describe("POST /api/tasks", () => {
     expect(response.body.errors[0]).toContain("dueDate must be an ISO date-time with timezone");
   });
 
+  test("rejects a due date that is not on the calendar", async () => {
+    const response = await request(app)
+      .post("/api/tasks")
+      .send({ title: "A", dueDate: "2026-02-30T10:30:00+05:30" });
+
+    expect(response.status).toBe(400);
+    expect(response.body.errors[0]).toContain("dueDate must be an ISO date-time with timezone");
+    expect(prismaMock.task.create).not.toHaveBeenCalled();
+  });
+
   test("reports all problems at once", async () => {
     const response = await request(app)
       .post("/api/tasks")

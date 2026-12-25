@@ -22,6 +22,33 @@ describe("finding a day", () => {
   });
 });
 
+describe('"Today" as part of a name', () => {
+  test.each(["Read USA Today", "Renew Psychology Today subscription"])(
+    '"%s" stays unchanged',
+    (text) => {
+      expect(parseTaskText(text, TODAY)).toEqual({ title: text, dateKey: "", time: "" });
+    }
+  );
+
+  test.each([
+    ["Read USA Today tomorrow", "Read USA Today", TOMORROW],
+    ["Read USA Today today", "Read USA Today", TODAY],
+    ["Today read USA Today", "read USA Today", TODAY],
+  ])('"%s" still finds the real date', (text, title, dateKey) => {
+    expect(parseTaskText(text, TODAY)).toEqual({ title, dateKey, time: "" });
+  });
+
+  test.each([
+    ["Buy milk Today", "Buy milk", TODAY],
+    ["Meeting Today", "Meeting", TODAY],
+    ["BUY MILK TODAY", "BUY MILK", TODAY],
+    ["Call Mum today", "Call Mum", TODAY],
+    ["Call Mum Tomorrow", "Call Mum", TOMORROW],
+  ])('"%s" is still a date', (text, title, dateKey) => {
+    expect(parseTaskText(text, TODAY)).toEqual({ title, dateKey, time: "" });
+  });
+});
+
 describe("finding a time", () => {
   test.each([
     ["Call mum 5pm", "17:00"],

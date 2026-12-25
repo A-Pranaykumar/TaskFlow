@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { CalendarCheck, CalendarDays, LoaderCircle, Plus, SunMedium, Sunrise, X } from "lucide-react";
 import Modal from "./Modal.jsx";
+import { useIsMounted } from "../hooks/useIsMounted.js";
 import {
   MAX_DATE_KEY,
   MIN_DATE_KEY,
@@ -39,6 +40,7 @@ function AddTaskForm({ onClose, onCreate, defaultDateKey, now }) {
   const [errorMessage, setErrorMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const titleRef = useRef(null);
+  const isMountedRef = useIsMounted();
 
   const todayKey = getDateKey(now);
   const tomorrowKey = addDaysToKey(todayKey, 1);
@@ -145,7 +147,11 @@ function AddTaskForm({ onClose, onCreate, defaultDateKey, now }) {
 
     try {
       await onCreate({ title: typed.title, dueDate });
-      onClose();
+      // The user may have closed this window and opened a new one in the meantime.
+      // Then this form is gone, and it must not close the new window.
+      if (isMountedRef.current) {
+        onClose();
+      }
     } catch (error) {
       // Keep the window open with everything the user typed.
       setErrorMessage(error.message);

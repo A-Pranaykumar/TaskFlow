@@ -1,6 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as api from "../../src/api/api.js";
-import { apiError, failToConnect, mockApi } from "../helpers/mockApi.js";
+import { apiError, failToConnect, mockApi, neverAnswer } from "../helpers/mockApi.js";
 
 const BASE_URL = "http://taskflow-test.invalid/api";
 
@@ -51,7 +51,56 @@ describe("every function sends the right request and returns the data", () => {
   });
 });
 
+describe("requests that take too long", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test.each([
+    ["GET /tasks", () => api.fetchTasks(""), "Please try again."],
+    ["POST /tasks", () => api.createTask({ title: "A" }), "may still have been saved"],
+  ])("%s stops after 15 seconds and is not repeated", async (name, sendRequest, message) => {
+    mockApi({ [name]: neverAnswer });
+    let error = null;
+    sendRequest().catch((requestError) => {
+      error = requestError;
+    });
+
+    await vi.advanceTimersByTimeAsync(14999);
+    expect(error).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(error).toMatchObject({ name: "ApiError", status: 0, isTimeout: true });
+    expect(error.message).toContain(message);
+    expect(window.fetch).toHaveBeenCalledOnce();
+  });
+
+  test("a normal answer leaves no timer behind", async () => {
+    mockApi({ "GET /tasks": [] });
+
+    await api.fetchTasks("");
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
 describe("errors", () => {
+  test("a connection that breaks during the answer counts as a connection problem", async () => {
+    window.fetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new TypeError("network error");
+      },
+    });
+
+    await expect(api.fetchTasks("")).rejects.toMatchObject({ status: 0, isTimeout: false });
+  });
+
   test("explains that the server can't be reached", async () => {
     mockApi({ "GET /tasks": failToConnect });
 

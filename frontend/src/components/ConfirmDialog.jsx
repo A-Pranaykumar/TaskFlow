@@ -6,16 +6,30 @@ import "./ConfirmDialog.css";
 // Asks "Are you sure?" before something permanent, like deleting.
 // dialog: { title, message, confirmLabel, onConfirm } or null when closed.
 function ConfirmDialog({ dialog, onClose }) {
+  // While working, the window can't be closed. Otherwise the user could miss an error.
+  const [isWorking, setIsWorking] = useState(false);
+
   return (
-    <Modal isOpen={dialog !== null} onClose={onClose} title={dialog ? dialog.title : ""}>
-      {dialog && <ConfirmContent dialog={dialog} onClose={onClose} />}
+    <Modal
+      isOpen={dialog !== null}
+      onClose={onClose}
+      title={dialog ? dialog.title : ""}
+      isCloseDisabled={isWorking}
+    >
+      {dialog && (
+        <ConfirmContent
+          dialog={dialog}
+          onClose={onClose}
+          isWorking={isWorking}
+          setIsWorking={setIsWorking}
+        />
+      )}
     </Modal>
   );
 }
 
-// Separate component so its "isWorking" state starts fresh every time it opens.
-function ConfirmContent({ dialog, onClose }) {
-  const [isWorking, setIsWorking] = useState(false);
+// Separate component so its error message starts empty every time it opens.
+function ConfirmContent({ dialog, onClose, isWorking, setIsWorking }) {
   const [errorMessage, setErrorMessage] = useState("");
 
   async function handleConfirm() {
@@ -26,6 +40,7 @@ function ConfirmContent({ dialog, onClose }) {
       onClose();
     } catch (error) {
       setErrorMessage(error.message);
+    } finally {
       setIsWorking(false);
     }
   }

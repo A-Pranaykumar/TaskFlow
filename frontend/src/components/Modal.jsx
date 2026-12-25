@@ -17,8 +17,18 @@ const VISIBLE = { opacity: 1, x: 0, y: 0, scale: 1 };
 // variant "panel":  a tall panel on the right side.
 // On phones both become a sheet at the bottom of the screen.
 //
+// isCloseDisabled: true while something important is running, such as deleting.
+//
 // AnimatePresence keeps the window on screen until its closing animation is done.
-function Modal({ isOpen, onClose, title, headerExtra, variant = "center", children }) {
+function Modal({
+  isOpen,
+  onClose,
+  title,
+  headerExtra,
+  variant = "center",
+  isCloseDisabled = false,
+  children,
+}) {
   return (
     <AnimatePresence>
       {isOpen && (
@@ -28,6 +38,7 @@ function Modal({ isOpen, onClose, title, headerExtra, variant = "center", childr
           title={title}
           headerExtra={headerExtra}
           variant={variant}
+          isCloseDisabled={isCloseDisabled}
         >
           {children}
         </ModalWindow>
@@ -36,7 +47,7 @@ function Modal({ isOpen, onClose, title, headerExtra, variant = "center", childr
   );
 }
 
-function ModalWindow({ onClose, title, headerExtra, variant, children }) {
+function ModalWindow({ onClose, title, headerExtra, variant, isCloseDisabled, children }) {
   const dialogRef = useRef(null);
   const isPhone = useMediaQuery(PHONE_MEDIA_QUERY);
 
@@ -82,16 +93,28 @@ function ModalWindow({ onClose, title, headerExtra, variant, children }) {
     };
   }, []);
 
+  // Every way for the user to close the window goes through this function.
+  function requestClose() {
+    if (!isCloseDisabled) {
+      onClose();
+    }
+  }
+
   // Escape: let React close the window, so the closing animation can play.
   function handleCancel(event) {
     event.preventDefault();
-    onClose();
+    requestClose();
   }
 
-  // Safety net: if the browser closed the dialog itself, tell React about it.
+  // Safety net: some browsers close the dialog themselves when Escape is pressed twice.
   function handleNativeClose() {
     const dialog = dialogRef.current;
-    if (dialog && !dialog.open) {
+    if (!dialog || dialog.open) {
+      return;
+    }
+    if (isCloseDisabled) {
+      dialog.showModal();
+    } else {
       onClose();
     }
   }
@@ -113,7 +136,7 @@ function ModalWindow({ onClose, title, headerExtra, variant, children }) {
     >
       <motion.div
         className="modal__backdrop"
-        onClick={onClose}
+        onClick={requestClose}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -133,7 +156,8 @@ function ModalWindow({ onClose, title, headerExtra, variant, children }) {
           <button
             type="button"
             className="icon-button modal__close"
-            onClick={onClose}
+            onClick={requestClose}
+            disabled={isCloseDisabled}
             aria-label="Close"
             title="Close (Esc)"
           >

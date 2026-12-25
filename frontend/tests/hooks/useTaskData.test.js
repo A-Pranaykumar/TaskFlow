@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useTaskData } from "../../src/hooks/useTaskData.js";
-import { apiError, failToConnect, getRequestBodies, mockApi } from "../helpers/mockApi.js";
+import {
+  apiError,
+  failToConnect,
+  getRequestBodies,
+  mockApi,
+  neverAnswer,
+} from "../helpers/mockApi.js";
 import { makeCategory, makeSubtask, makeTask } from "../helpers/testData.js";
 
 const SAVE_TASK = "PATCH /tasks/task-1";
@@ -275,6 +281,142 @@ describe("saving a task", () => {
 });
 
 // ------------------------------------------------------
+// REFUSED CHANGES AND OUTDATED ANSWERS
+// ------------------------------------------------------
+
+describe("after a refused change", () => {
+  const original = makeTask({ title: "Original" });
+
+  test("the last saved version returns, even when loading again fails", async () => {
+    const loadAnswers = [() => [original], failToConnect];
+    const { result } = await loadHook({
+      answers: {
+        "GET /tasks": () => loadAnswers.shift()(),
+        [SAVE_TASK]: (body) => {
+          return body.title === "Bad" ? apiError(400, "Refused") : { ...original, ...body };
+        },
+      },
+    });
+
+    // The first edit is saved, so it is now part of the last saved version.
+    act(() => result.current.saveTaskChanges("task-1", { priority: "HIGH" }));
+    await passTime();
+    act(() => result.current.saveTaskChanges("task-1", { title: "Bad" }));
+    await passTime();
+
+    expect(result.current.tasks[0]).toMatchObject({ title: "Original", priority: "HIGH" });
+    expect(result.current.saveStatuses["task-1"]).toBe("refused");
+    expect(result.current.refusalCounts["task-1"]).toBe(1);
+    expect(result.current.loadStatus).toBe("ready");
+  });
+
+  test("a newer edit is kept, and saving it ends with Saved", async () => {
+    const firstAnswer = Promise.withResolvers();
+    const secondAnswer = Promise.withResolvers();
+    const saveAnswers = [firstAnswer, secondAnswer];
+    let savedTask = original;
+    const { result } = await loadHook({
+      answers: {
+        "GET /tasks": () => [savedTask],
+        [SAVE_TASK]: () => saveAnswers.shift().promise,
+      },
+    });
+
+    act(() => result.current.saveTaskChanges("task-1", { title: "Bad" }));
+    await passTime();
+    act(() => result.current.saveTaskChanges("task-1", { priority: "HIGH" }));
+    await passTime();
+
+    firstAnswer.resolve(apiError(400, "Refused"));
+    await passTime();
+    expect(result.current.tasks[0]).toMatchObject({ title: "Original", priority: "HIGH" });
+
+    savedTask = { ...original, priority: "HIGH" };
+    secondAnswer.resolve(savedTask);
+    await passTime();
+    expect(getRequestBodies(SAVE_TASK)).toEqual([{ title: "Bad" }, { priority: "HIGH" }]);
+    expect(result.current.saveStatuses["task-1"]).toBe("saved");
+    expect(result.current.tasks[0]).toMatchObject({ title: "Original", priority: "HIGH" });
+  });
+
+  // In these tests a refused change to task-1 starts loading everything again.
+  // Before that slow answer arrives, the user changes something else.
+  async function startSlowReload(answers) {
+    const task2 = makeTask({ id: "task-2", title: "Second task" });
+    const slowAnswer = Promise.withResolvers();
+    // The third answer stays open, so we can see what is on screen before it arrives.
+    const loadAnswers = [[original, task2], slowAnswer.promise, new Promise(() => {})];
+
+    const { result } = await loadHook({
+      answers: {
+        "GET /tasks": () => loadAnswers.shift(),
+        [SAVE_TASK]: () => apiError(400, "Refused"),
+        ...answers,
+      },
+    });
+    act(() => result.current.saveTaskChanges("task-1", { title: "Bad" }));
+    await passTime();
+
+    async function finishSlowReload() {
+      slowAnswer.resolve([original, task2]);
+      await passTime();
+    }
+    return { result, finishSlowReload };
+  }
+
+  test("an outdated list does not remove a new task", async () => {
+    const newTask = makeTask({ id: "new-task" });
+    const { result, finishSlowReload } = await startSlowReload({ "POST /tasks": newTask });
+
+    await act(() => result.current.createTask({ title: "New" }));
+    await finishSlowReload();
+
+    expect(result.current.tasks.map((task) => task.id)).toEqual(["new-task", "task-1", "task-2"]);
+    // The outdated answer was ignored, so the list is loaded once more.
+    expect(getRequestBodies("GET /tasks")).toHaveLength(3);
+  });
+
+  test("an outdated list does not bring back a deleted task", async () => {
+    const { result, finishSlowReload } = await startSlowReload({ "DELETE /tasks/task-2": {} });
+
+    await act(() => result.current.deleteTask("task-2"));
+    await finishSlowReload();
+
+    expect(result.current.tasks.map((task) => task.id)).toEqual(["task-1"]);
+  });
+
+  test("an outdated list does not undo a newer saved edit", async () => {
+    const { result, finishSlowReload } = await startSlowReload({
+      "PATCH /tasks/task-2": (body) => makeTask({ id: "task-2", ...body }),
+    });
+
+    act(() => result.current.saveTaskChanges("task-2", { title: "Newer" }));
+    await passTime();
+    await finishSlowReload();
+
+    expect(result.current.tasks[1].title).toBe("Newer");
+  });
+
+  test("a list that arrives during a save is loaded again after the save", async () => {
+    const saveAnswer = Promise.withResolvers();
+    const { result, finishSlowReload } = await startSlowReload({
+      "PATCH /tasks/task-2": () => saveAnswer.promise,
+    });
+
+    act(() => result.current.saveTaskChanges("task-2", { title: "Newer" }));
+    await passTime();
+    await finishSlowReload();
+    expect(result.current.tasks[1].title).toBe("Newer");
+    expect(getRequestBodies("GET /tasks")).toHaveLength(2);
+
+    saveAnswer.resolve(makeTask({ id: "task-2", title: "Newer" }));
+    await passTime();
+    expect(result.current.tasks[1].title).toBe("Newer");
+    expect(getRequestBodies("GET /tasks")).toHaveLength(3);
+  });
+});
+
+// ------------------------------------------------------
 // CREATING AND DELETING
 // ------------------------------------------------------
 
@@ -296,6 +438,77 @@ describe("creating and deleting tasks", () => {
     await expectToFail(() => result.current.createTask({ title: "New" }), "Can't reach the server");
 
     expect(result.current.tasks).toHaveLength(1);
+  });
+
+  test("a creation that took too long is not repeated, but the list is loaded again", async () => {
+    const newTask = makeTask({ id: "new-task" });
+    const loadAnswers = [[], [newTask]];
+    const { result } = await loadHook({
+      answers: { "GET /tasks": () => loadAnswers.shift(), "POST /tasks": neverAnswer },
+    });
+
+    let error = null;
+    act(() => {
+      result.current.createTask({ title: "New" }).catch((createError) => {
+        error = createError;
+      });
+    });
+    await passTime(15000);
+
+    expect(error.message).toContain("may still have been saved");
+    expect(getRequestBodies("POST /tasks")).toHaveLength(1);
+    // The server had saved it after all.
+    expect(result.current.tasks).toEqual([newTask]);
+  });
+
+  test("deleting waits for a running save and does not send later edits", async () => {
+    const saveAnswer = Promise.withResolvers();
+    const { result } = await loadHook({
+      answers: { [SAVE_TASK]: () => saveAnswer.promise, "DELETE /tasks/task-1": {} },
+    });
+    act(() => result.current.saveTaskChanges("task-1", { title: "First" }));
+    await passTime();
+    act(() => result.current.saveTaskChanges("task-1", { title: "Second" }, 600));
+
+    let deleting;
+    act(() => {
+      deleting = result.current.deleteTask("task-1");
+    });
+    await passTime();
+    expect(getRequestBodies("DELETE /tasks/task-1")).toHaveLength(0);
+
+    saveAnswer.resolve(makeTask({ title: "First" }));
+    await act(() => deleting);
+    await passTime(1000);
+
+    expect(getRequestBodies("DELETE /tasks/task-1")).toHaveLength(1);
+    expect(getRequestBodies(SAVE_TASK)).toEqual([{ title: "First" }]);
+    expect(result.current.tasks).toEqual([]);
+    expect(result.current.saveStatuses["task-1"]).toBe("");
+  });
+
+  test("a task that is already gone counts as deleted, without an error message", async () => {
+    const saveAnswer = Promise.withResolvers();
+    const loadAnswers = [[makeTask()], [], []];
+    const { result } = await loadHook({
+      answers: {
+        "GET /tasks": () => loadAnswers.shift(),
+        [SAVE_TASK]: () => saveAnswer.promise,
+        "DELETE /tasks/task-1": () => apiError(404, "Task not found"),
+      },
+    });
+    act(() => result.current.saveTaskChanges("task-1", { title: "New" }));
+    await passTime();
+
+    let deleting;
+    act(() => {
+      deleting = result.current.deleteTask("task-1");
+    });
+    saveAnswer.resolve(apiError(404, "Task not found"));
+    await act(() => deleting);
+
+    expect(result.current.tasks).toEqual([]);
+    expect(result.current.refusedMessage).toBe("");
   });
 
   test("deleting removes the task and cancels its waiting edits", async () => {
@@ -422,6 +635,54 @@ describe("categories", () => {
     await act(() => result.current.createCategory({ name: "Home" }));
 
     expect(result.current.categories).toEqual([home, work]);
+  });
+
+  test("the order stays alphabetical after renaming", async () => {
+    const home = makeCategory({ id: "category-2", name: "Home" });
+    const admin = { ...work, name: "Admin" };
+    const { result } = await loadHook({
+      categories: [home, work],
+      answers: { "PATCH /categories/category-1": admin },
+    });
+
+    await act(() => result.current.updateCategory(work.id, { name: "Admin" }));
+
+    expect(result.current.categories).toEqual([admin, home]);
+  });
+
+  test("a new category appears on a task before the server has saved the task", async () => {
+    const { result } = await loadHook({
+      answers: { "POST /categories": work, [SAVE_TASK]: failToConnect },
+    });
+    // App.jsx uses both functions from the same render, so this test does too.
+    const { createCategory, saveTaskChanges } = result.current;
+
+    await act(() => createCategory({ name: "Work" }));
+    act(() => saveTaskChanges("task-1", { categoryId: work.id }));
+    expect(result.current.tasks[0].category).toEqual(work);
+
+    // It also stays when saving the task fails.
+    await passTime();
+    expect(result.current.tasks[0].category).toEqual(work);
+  });
+
+  test("a refused edit does not bring back the old name of a category", async () => {
+    const office = { ...work, name: "Office" };
+    const loadAnswers = [() => tasks, failToConnect];
+    const { result } = await loadHook({
+      categories: [work],
+      answers: {
+        "GET /tasks": () => loadAnswers.shift()(),
+        "PATCH /categories/category-1": office,
+        [SAVE_TASK]: () => apiError(400, "Refused"),
+      },
+    });
+
+    await act(() => result.current.updateCategory(work.id, { name: "Office" }));
+    act(() => result.current.saveTaskChanges("task-1", { title: "Bad" }));
+    await passTime();
+
+    expect(result.current.tasks[0].category).toEqual(office);
   });
 
   test("a renamed category also changes on its tasks", async () => {

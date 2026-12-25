@@ -4,13 +4,40 @@
 // VITE_API_URL can be set in a frontend .env file. Otherwise use the local backend.
 const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
+// Stop waiting for an answer after this long (in milliseconds).
+const REQUEST_TIMEOUT = 15000;
+
 // A custom error so components can show the server's message to the user.
 export class ApiError extends Error {
-  constructor(message, status, details) {
+  constructor(message, status, details, isTimeout = false) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.details = details;
+    // After a timeout we don't know if the server still did what we asked.
+    this.isTimeout = isTimeout;
+  }
+}
+
+function createTimeoutError(method) {
+  let message = "The server took too long to answer. Please try again.";
+  if (method !== "GET") {
+    message =
+      "The server took too long to answer. The change may still have been saved, so check before trying again.";
+  }
+  return new ApiError(message, 0, [], true);
+}
+
+// Reads the JSON body. If the server sent something else, treat it as empty.
+async function readPayload(response) {
+  try {
+    return await response.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return null;
+    }
+    // The connection broke while the answer was arriving.
+    throw error;
   }
 }
 
@@ -25,20 +52,27 @@ async function request(path, options = {}) {
     fetchOptions.body = JSON.stringify(options.body);
   }
 
-  let response;
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, fetchOptions);
-  } catch {
-    // fetch() only throws when the server could not be reached at all.
-    throw new ApiError("Can't reach the server. Check that the backend is running.", 0, []);
-  }
+  // The controller lets us cancel a request that takes too long.
+  // We never repeat a request automatically, because that could save something twice.
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
 
-  // Read the JSON body. If the server sent something else, treat it as empty.
+  let response;
   let payload;
   try {
-    payload = await response.json();
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...fetchOptions,
+      signal: controller.signal,
+    });
+    payload = await readPayload(response);
   } catch {
-    payload = null;
+    if (controller.signal.aborted) {
+      throw createTimeoutError(method);
+    }
+    // Otherwise the server could not be reached, or the connection broke.
+    throw new ApiError("Can't reach the server. Check that the backend is running.", 0, []);
+  } finally {
+    clearTimeout(timeoutId);
   }
 
   if (!response.ok || payload === null || payload.success === false) {

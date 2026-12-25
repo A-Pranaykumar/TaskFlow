@@ -115,11 +115,28 @@ describe("parseDateTime", () => {
     expect(parseDateTime(value)).toEqual(new Date("2026-12-25T10:30:00.000Z"));
   });
 
+  test("accepts 29 February in a leap year", () => {
+    expect(parseDateTime("2028-02-29T10:30:00Z")).toEqual(new Date(Date.UTC(2028, 1, 29, 10, 30)));
+  });
+
+  test("checks the day as it was written, before converting the timezone", () => {
+    // 1 March in India is still 28 February in UTC.
+    expect(parseDateTime("2026-03-01T00:00:00+05:30")).toEqual(
+      new Date(Date.UTC(2026, 1, 28, 18, 30))
+    );
+  });
+
   test.each([
     ["a missing timezone", "2026-12-25T10:30:00"],
     ["a date without a time", "2026-12-25"],
     ["month 13", "2026-13-25T10:30:00Z"],
     ["day 32", "2026-12-32T10:30:00Z"],
+    ["day 0", "2026-12-00T10:30:00Z"],
+    ["30 February", "2026-02-30T10:30:00Z"],
+    ["31 April", "2026-04-31T10:30:00Z"],
+    ["29 February in a normal year", "2027-02-29T10:30:00Z"],
+    ["29 February in 2100, which is not a leap year", "2100-02-29T10:30:00Z"],
+    ["30 February in India time", "2026-02-30T10:30:00+05:30"],
     ["hour 25", "2026-12-25T25:00:00Z"],
     ["normal words", "tomorrow"],
     ["an empty text", ""],

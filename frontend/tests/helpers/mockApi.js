@@ -49,7 +49,7 @@ export function mockApi(answers) {
     let data = answers[requestName];
     if (typeof data === "function") {
       const body = options.body ? JSON.parse(options.body) : undefined;
-      data = await data(body);
+      data = await data(body, options.signal);
     }
 
     if (data?.isError) {
@@ -68,6 +68,13 @@ export function apiError(status, message, errors) {
 // An answer that behaves as if the server can't be reached.
 export function failToConnect() {
   throw new TypeError("Failed to fetch");
+}
+
+// An answer that never comes. Like the real fetch(), it only stops when it is cancelled.
+export function neverAnswer(body, signal) {
+  return new Promise((resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason));
+  });
 }
 
 // Returns the body of every request with this name, for example:
