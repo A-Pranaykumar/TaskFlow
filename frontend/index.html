@@ -17,24 +17,10 @@
     <title>TaskFlow</title>
 
     <!--
-      Apply the saved theme BEFORE the page is drawn,
-      so dark-mode users never see a white flash while React loads.
+      Applies the saved theme BEFORE the page is drawn (see public/theme-init.js).
+      Don't add "defer", "async" or type="module": the script would run too late.
     -->
-    <script>
-      (function () {
-        try {
-          var savedTheme = localStorage.getItem("taskflow-theme");
-          var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-          var theme = prefersDark ? "dark" : "light";
-          if (savedTheme === "light" || savedTheme === "dark") {
-            theme = savedTheme;
-          }
-          document.documentElement.dataset.theme = theme;
-        } catch (error) {
-          document.documentElement.dataset.theme = "light";
-        }
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>
