@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { readStorage, writeStorage, STORAGE_KEYS } from "../utils/storage.js";
 
 const THEME_COLORS = {
-  light: "#FAF8F5",
-  dark: "#161514",
+  light: "#F4F6F9",
+  dark: "#20252D",
 };
 
 function getSavedPreference() {

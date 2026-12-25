@@ -34,7 +34,7 @@ async function request(path, options = {}) {
   }
 
   // Read the JSON body. If the server sent something else, treat it as empty.
-  let payload = null;
+  let payload;
   try {
     payload = await response.json();
   } catch {

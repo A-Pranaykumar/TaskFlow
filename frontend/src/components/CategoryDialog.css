@@ -2,7 +2,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
-  padding: var(--space-4) var(--space-5) var(--space-5);
 }
 
 .category-form__name {
@@ -12,14 +11,14 @@
 .category-form__preview {
   position: absolute;
   top: 50%;
-  left: 12px;
+  left: 14px;
   width: 10px;
   height: 10px;
   transform: translateY(-50%);
 }
 
 .category-form__name-input {
-  padding-left: 32px;
+  padding-left: 34px;
 }
 
 .category-form__colors {
@@ -31,22 +30,33 @@
 .category-form__swatches {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: 10px;
 }
 
 .color-swatch {
   position: relative;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   color: #ffffff;
   transition: transform var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
 }
 
+/* An invisible, larger area that makes the circles easier to tap. */
+.color-swatch::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+}
+
 .color-swatch:hover {
   transform: scale(1.08);
+}
+
+.color-swatch:focus-visible {
+  border-radius: 50%;
 }
 
 .color-swatch[aria-pressed="true"],
@@ -54,10 +64,10 @@
   box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text);
 }
 
-/* The custom swatch shows a rainbow until a custom color is picked. */
+/* The custom swatch shows many colors until one is picked. */
 .color-swatch--custom {
   overflow: hidden;
-  background: conic-gradient(#e03131, #f59f00, #2f9e44, #1c7ed6, #ae3ec9, #e03131);
+  background: conic-gradient(#d6336c, #ae3ec9, #6366f1, #1c7ed6, #2f9e44, #d6336c);
   cursor: pointer;
 }
 
@@ -71,23 +81,17 @@
 }
 
 .color-swatch--custom:focus-within {
-  outline: 2px solid var(--accent);
+  outline: 3px solid var(--accent);
   outline-offset: 2px;
-}
-
-.category-form__error {
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius);
-  background: var(--danger-soft);
-  color: var(--danger);
-  font-size: var(--text-sm);
 }
 
 .category-form__footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-5);
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
   border-top: 1px solid var(--border);
 }
 
@@ -95,21 +99,4 @@
   display: flex;
   gap: var(--space-2);
   margin-left: auto;
-}
-
-@media (pointer: coarse) {
-  .color-swatch {
-    width: 36px;
-    height: 36px;
-  }
-}
-
-@media (max-width: 767px) {
-  .category-form__fields {
-    padding: var(--space-3) var(--space-4) var(--space-4);
-  }
-
-  .category-form__footer {
-    padding: var(--space-3) var(--space-4);
-  }
 }

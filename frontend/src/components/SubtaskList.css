@@ -1,44 +1,34 @@
 .subtasks__header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  margin-bottom: var(--space-2);
-}
-
-.subtasks__title {
-  color: var(--text-secondary);
-  font-family: var(--font-sans);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  letter-spacing: 0;
+  margin: 25px 0 10px;
+  font-weight: 700;
 }
 
 .subtasks__count {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
+  color: var(--accent);
+  font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
 }
 
-.subtasks__progress {
+.subtasks__meter {
   height: 4px;
-  margin-bottom: var(--space-2);
-  border-radius: var(--radius-full);
-  background: var(--border);
+  margin-bottom: 6px;
+  border-radius: 4px;
+  background: var(--progress-track);
   overflow: hidden;
 }
 
-.subtasks__progress-fill {
+.subtasks__meter-fill {
   display: block;
   height: 100%;
-  border-radius: inherit;
+  border-radius: 4px;
   background: var(--accent);
+  transition: width 0.3s ease;
 }
 
-.subtasks__list {
-  display: flex;
-  flex-direction: column;
-}
-
+/* ---------- One subtask ---------- */
 .subtask {
   overflow: hidden;
 }
@@ -46,106 +36,65 @@
 .subtask__inner {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  min-height: 36px;
-  padding: 2px 0 2px 2px;
-  border-radius: var(--radius);
 }
 
-.subtask__inner:hover {
-  background: var(--surface-hover);
+/* Line the circle up with the text above it. */
+.subtask .checkbox {
+  justify-items: start;
+  min-width: 44px;
+  padding-left: 3px;
 }
 
 .subtask__title {
   flex: 1;
   min-width: 0;
-  padding: 6px 0;
-  color: var(--text);
-  font-size: var(--text-base);
+  min-height: 44px;
+  padding: 8px 0;
   text-align: left;
   overflow-wrap: anywhere;
-  transition: color var(--duration) ease;
+}
+
+.subtask__title:focus-visible {
+  outline-offset: -3px;
 }
 
 .subtask[data-completed="true"] .subtask__title {
-  color: var(--text-muted);
+  color: var(--text-secondary);
   text-decoration: line-through;
 }
 
 .subtask__input {
   flex: 1;
-  min-width: 0;
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-.subtask__input:focus {
-  outline: none;
 }
 
 .subtask__delete {
-  opacity: 0;
+  color: var(--text-secondary);
 }
 
-.subtask__inner:hover .subtask__delete,
-.subtask__delete:focus-visible {
-  opacity: 1;
-}
-
-.subtask__delete:hover {
-  color: var(--danger);
-}
-
-@media (hover: none) {
-  .subtask__delete {
-    opacity: 1;
-  }
-}
-
-/* ---------- Add row ---------- */
+/* ---------- Add a subtask ---------- */
 .subtasks__add {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  min-height: 38px;
-  margin-top: 2px;
-  padding: 0 0 0 3px;
+  margin: 10px 0;
+  padding-left: 12px;
+  border: 1px solid var(--border);
   border-radius: var(--radius);
 }
 
-.subtasks__add-icon {
-  color: var(--text-muted);
+.subtasks__add:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-glow);
 }
 
 .subtasks__add-input {
   flex: 1;
-  min-width: 0;
-  height: 34px;
+  min-height: 44px;
   padding: 0;
   border: none;
-  background: transparent;
-  font-size: var(--text-base);
-}
-
-.subtasks__add-input::placeholder {
-  color: var(--text-muted);
-}
-
-.subtasks__add-input:focus {
   outline: none;
+  background: transparent;
 }
 
-.subtasks__add:focus-within {
-  box-shadow: inset 0 -1px 0 var(--accent);
-  border-radius: 0;
-}
-
-@media (pointer: coarse) {
-  .subtasks__add-input {
-    font-size: 16px;
-  }
+.subtasks__add-button {
+  color: var(--accent);
 }

@@ -1,96 +1,135 @@
-.modal-layer {
+/* The <dialog> itself is an invisible layer that covers the screen.
+   The visible window sits inside it. */
+.modal {
   position: fixed;
-  inset: 0;
-  z-index: 100;
+  top: 0;
+  left: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  overflow: hidden;
+}
+
+/* Only an open dialog may use flex, otherwise a closed one would be visible. */
+.modal[open] {
   display: flex;
 }
 
-.modal-layer--center {
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-6);
+.modal::backdrop {
+  background: transparent;
 }
 
-.modal-layer--sheet {
-  align-items: flex-end;
+.modal:focus-visible {
+  outline: none;
 }
 
-.modal-backdrop {
+.modal__backdrop {
   position: absolute;
   inset: 0;
   background: var(--overlay);
 }
 
-.modal {
+.modal__window {
+  --modal-padding: 24px;
+
   position: relative;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  max-height: calc(100dvh - 48px);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  padding: 0 var(--modal-padding) 20px;
   background: var(--surface);
-  box-shadow: var(--shadow-lg);
-  overflow: hidden;
-}
-
-.modal--sm {
-  max-width: 400px;
-}
-
-.modal--md {
-  max-width: 540px;
-}
-
-.modal__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-4) 0 var(--space-5);
-}
-
-.modal__title {
-  font-size: var(--text-lg);
-}
-
-.modal__body {
-  flex: 1;
-  min-height: 0;
+  color: var(--text);
+  box-shadow: var(--shadow-panel);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
-/* ---------- Bottom sheet (mobile) ---------- */
-.modal-layer--sheet .modal {
-  max-width: none;
-  max-height: calc(100dvh - var(--safe-top) - 24px);
-  border-bottom: none;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  padding-bottom: var(--safe-bottom);
+/* ---------- Small window in the center ---------- */
+.modal--center {
+  align-items: center;
+  justify-content: center;
 }
 
-/* The task editor sheet is taller, so it feels like its own screen. */
-.modal-layer--sheet .modal--tall {
-  height: calc(100dvh - var(--safe-top) - 24px);
+.modal--center .modal__window {
+  width: min(460px, 94%);
+  max-height: 88%;
+  border-radius: var(--radius-lg);
 }
 
-.modal__handle-area {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  height: 22px;
-  cursor: grab;
-  touch-action: none;
+/* ---------- Tall panel on the right ---------- */
+.modal--panel {
+  justify-content: flex-end;
 }
 
-.modal__handle {
-  width: 36px;
-  height: 4px;
-  border-radius: var(--radius-full);
-  background: var(--border-strong);
+.modal--panel .modal__window {
+  --modal-padding: 26px;
+
+  width: min(448px, 100%);
+  height: 100%;
 }
 
-.modal-layer--sheet .modal__header {
-  padding-top: var(--space-1);
+/* ---------- Header ---------- */
+.modal__header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 66px;
+  background: var(--surface);
+}
+
+.modal__title {
+  font-size: var(--text-lg);
+  letter-spacing: -0.03em;
+}
+
+.modal__close {
+  margin-right: -10px;
+  margin-left: auto;
+}
+
+/* ---------- Phones: a sheet at the bottom ---------- */
+@media (max-width: 600px) {
+  .modal[open] {
+    align-items: flex-end;
+    justify-content: center;
+  }
+
+  .modal--center .modal__window,
+  .modal--panel .modal__window {
+    --modal-padding: 18px;
+
+    width: 100%;
+    height: auto;
+    max-height: 92%;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+
+  .modal__header {
+    min-height: 60px;
+  }
+
+  /* The small bar that makes it look like a sheet. */
+  .modal__header::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: 45%;
+    width: 10%;
+    height: 4px;
+    border-radius: var(--radius-full);
+    background: var(--border);
+  }
+}
+
+@media (max-width: 365px) {
+  .modal--center .modal__window,
+  .modal--panel .modal__window {
+    --modal-padding: 14px;
+  }
 }

@@ -1,11 +1,11 @@
-.confirm {
-  padding: var(--space-3) var(--space-5) var(--space-5);
-}
-
 .confirm__message {
   color: var(--text-secondary);
   line-height: 1.55;
   overflow-wrap: anywhere;
+}
+
+.confirm__error {
+  margin-top: var(--space-4);
 }
 
 .confirm__actions {
@@ -15,12 +15,8 @@
   margin-top: var(--space-6);
 }
 
-@media (max-width: 767px) {
+@media (max-width: 600px) {
   .confirm__actions {
     flex-direction: column-reverse;
-  }
-
-  .confirm__actions .button {
-    width: 100%;
   }
 }

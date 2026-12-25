@@ -1,11 +1,4 @@
-import {
-  addDays,
-  differenceInCalendarDays,
-  format,
-  formatDistance,
-  parseISO,
-  startOfWeek,
-} from "date-fns";
+import { addDays, differenceInCalendarDays, format, parseISO } from "date-fns";
 
 // The backend uses India time (Asia/Kolkata) for "today", "upcoming" and "overdue".
 // The frontend uses the same timezone everywhere, so the two always agree,
@@ -60,10 +53,6 @@ export function getTimeValue(date) {
   return `${parts.hour}:${parts.minute}`;
 }
 
-export function getKolkataHour(date) {
-  return Number(getKolkataParts(date).hour);
-}
-
 // date-fns works with Date objects. For pure calendar maths (adding days,
 // weekday names) we turn a key into a local "calendar date" and back again.
 function keyToCalendarDate(dateKey) {
@@ -83,14 +72,13 @@ export function getDaysBetweenKeys(fromKey, toKey) {
   return differenceInCalendarDays(keyToCalendarDate(toKey), keyToCalendarDate(fromKey));
 }
 
-// The 7 keys (Monday to Sunday) of the week that contains dateKey.
-export function getWeekDateKeys(dateKey) {
-  const monday = startOfWeek(keyToCalendarDate(dateKey), { weekStartsOn: 1 });
-  const weekKeys = [];
-  for (let dayIndex = 0; dayIndex < 7; dayIndex++) {
-    weekKeys.push(calendarDateToKey(addDays(monday, dayIndex)));
-  }
-  return weekKeys;
+// While someone types a year into a date field, the browser briefly reports
+// values like "0002-12-25". Only dates in this range are safe to save.
+export const MIN_DATE_KEY = "2000-01-01";
+export const MAX_DATE_KEY = "2099-12-31";
+
+export function isUsableDateKey(dateKey) {
+  return dateKey.length === 10 && dateKey >= MIN_DATE_KEY && dateKey <= MAX_DATE_KEY;
 }
 
 // Formats a key with a date-fns pattern, for example ("2026-12-25", "EEE") -> "Fri".
@@ -148,27 +136,21 @@ export function formatDueLabel(isoString, now) {
   return dayLabel;
 }
 
+// The date without a time: "Today", "3 Jan" or "3 Jan 2028" (when it is another year).
+export function formatShortDate(isoString, now) {
+  const dueKey = getDateKey(new Date(isoString));
+  const todayKey = getDateKey(now);
+
+  if (dueKey === todayKey) {
+    return "Today";
+  }
+  if (dueKey.slice(0, 4) === todayKey.slice(0, 4)) {
+    return formatDateKey(dueKey, "d MMM");
+  }
+  return formatDateKey(dueKey, "d MMM yyyy");
+}
+
 // "Thursday, 24 December"
 export function formatLongDate(now) {
   return formatDateKey(getDateKey(now), "EEEE, d MMMM");
-}
-
-// "3 days ago", "about 2 hours ago"
-export function formatTimeAgo(isoString, now) {
-  return formatDistance(new Date(isoString), now, { addSuffix: true });
-}
-
-export function getGreeting(now) {
-  const hour = getKolkataHour(now);
-
-  if (hour >= 5 && hour < 12) {
-    return "Good morning";
-  }
-  if (hour >= 12 && hour < 17) {
-    return "Good afternoon";
-  }
-  if (hour >= 17 && hour < 22) {
-    return "Good evening";
-  }
-  return "Working late";
 }

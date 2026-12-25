@@ -1,0 +1,90 @@
+.banner {
+  position: relative;
+  height: 178px;
+  border-radius: 26px;
+  background: var(--banner);
+  overflow: hidden;
+}
+
+/* An empty layer on the right side, ready for future artwork. */
+.banner__artwork {
+  position: absolute;
+  inset: 0 0 0 38%;
+  background-position: center;
+  background-size: cover;
+}
+
+.banner__content {
+  position: absolute;
+  top: 50%;
+  left: 5%;
+  transform: translateY(-50%);
+}
+
+.banner__date {
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+/* Grows from 52px to 56px, depending on the screen width. */
+.banner__title {
+  margin: 4px 0 11px;
+  font-family: var(--font-display);
+  font-size: clamp(3.25rem, 5vw, 3.5rem);
+  font-weight: 400;
+  letter-spacing: -0.045em;
+  line-height: 1.1;
+}
+
+.banner__meter {
+  width: 200px;
+  height: 6px;
+  border-radius: 5px;
+  background: var(--progress-track);
+  overflow: hidden;
+}
+
+.banner__meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+
+.banner__progress {
+  margin-top: 8px;
+  font-size: var(--text-meta);
+}
+
+.banner__progress strong {
+  color: var(--accent);
+}
+
+@media (max-width: 600px) {
+  .banner {
+    height: 144px;
+    border-radius: 0;
+  }
+
+  .banner__date {
+    font-size: 0.8125rem;
+    letter-spacing: 0.06em;
+  }
+
+  .banner__title {
+    margin: 3px 0 9px;
+    font-size: 2.375rem; /* 38px */
+  }
+
+  .banner__meter {
+    width: 140px;
+  }
+
+  .banner__progress {
+    margin-top: 6px;
+  }
+}

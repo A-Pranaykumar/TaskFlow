@@ -1,4 +1,5 @@
 // Small wrappers around localStorage.
+// Only UI preferences are stored here. Tasks always live in the database.
 // localStorage can throw (for example in some private browsing modes),
 // so we catch errors and fall back to a default value instead of crashing.
 
@@ -18,9 +19,19 @@ export function writeStorage(key, value) {
   }
 }
 
+// Reads an object that was saved as JSON text.
+// Returns null when nothing (or something unreadable) is stored.
+export function readStoredObject(key) {
+  try {
+    const value = JSON.parse(readStorage(key));
+    return typeof value === "object" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 export const STORAGE_KEYS = {
   theme: "taskflow-theme",
-  sidebarCollapsed: "taskflow-sidebar-collapsed",
-  layoutMode: "taskflow-layout-mode",
-  userName: "taskflow-user-name",
+  sortOption: "taskflow-sort-option",
+  collapsedGroups: "taskflow-collapsed-groups",
 };

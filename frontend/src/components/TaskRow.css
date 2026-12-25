@@ -1,0 +1,170 @@
+.task-row {
+  position: relative;
+  /* Hides the content while the row opens and closes. */
+  overflow: hidden;
+  /* Keeps a focused row out from under the sticky toolbar. */
+  scroll-margin-top: 100px;
+}
+
+/* A thin line between rows, starting at the text. */
+.task-row + .task-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 10px;
+  left: 56px;
+  height: 1px;
+  background: var(--border);
+}
+
+.task-row__inner {
+  display: flex;
+  align-items: center;
+  padding: 0 8px 0 3px;
+  border-radius: 14px;
+  transition: background-color var(--duration) ease;
+}
+
+.task-row__inner:hover,
+.task-row__inner:focus-within {
+  background: var(--surface);
+}
+
+.task-row[data-highlighted="true"] .task-row__inner {
+  background: var(--accent-soft);
+}
+
+.task-row__open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  min-height: 63px;
+  padding: 13px 3px;
+  text-align: left;
+}
+
+.task-row__open:focus-visible {
+  outline-offset: -3px;
+}
+
+.task-row__info {
+  flex: 1;
+  min-width: 0;
+}
+
+.task-row__title {
+  display: block;
+  font-size: var(--text-task-title);
+  font-weight: 700;
+  letter-spacing: -0.018em;
+  overflow-wrap: anywhere;
+}
+
+/* The strikethrough is a thin background line that grows from left to right. */
+.task-row__title-text {
+  background-image: linear-gradient(currentColor, currentColor);
+  background-position: 0 55%;
+  background-repeat: no-repeat;
+  background-size: 0% 1px;
+  transition: background-size 0.22s ease-out, color 0.22s ease-out;
+}
+
+.task-row[data-completed="true"] .task-row__title-text {
+  background-size: 100% 1px;
+  color: var(--text-secondary);
+}
+
+.task-row__time {
+  color: var(--text-secondary);
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.task-row__chevron {
+  color: var(--text-secondary);
+  opacity: 0.63;
+}
+
+/* ---------- Details under the title ---------- */
+.task-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 15px;
+  margin-top: 5px;
+  color: var(--text-secondary);
+  font-size: var(--text-meta);
+  line-height: 1.5;
+}
+
+/* Nothing to show: don't leave an empty gap. */
+.task-row__meta:empty,
+.task-row__meta:has(> .task-row__meta-item--time:only-child) {
+  display: none;
+}
+
+.task-row__meta-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.task-row__meta-item--time {
+  display: none;
+}
+
+.task-row__meter {
+  width: 48px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--progress-track);
+  overflow: hidden;
+}
+
+.task-row__meter-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+
+/* ---------- Phones ---------- */
+@media (max-width: 600px) {
+  .task-row + .task-row::before {
+    left: 47px;
+  }
+
+  .task-row__inner {
+    padding: 0;
+  }
+
+  .task-row__open {
+    gap: 6px;
+    min-height: 60px;
+    padding: 12px 5px 12px 1px;
+  }
+
+  /* The time is shown under the title instead of on the right. */
+  .task-row__time {
+    display: none;
+  }
+
+  .task-row__meta-item--time,
+  .task-row__meta:has(> .task-row__meta-item--time:only-child) {
+    display: flex;
+  }
+
+  .task-row__meta {
+    gap: 4px 11px;
+    margin-top: 3px;
+  }
+
+  .task-row__meter {
+    width: 35px;
+  }
+}

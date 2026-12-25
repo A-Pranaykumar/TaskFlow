@@ -6,23 +6,21 @@ import "./CategoryDialog.css";
 
 // Create a new category, or edit / delete an existing one.
 // category is null when creating.
-function CategoryDialog({ isOpen, category, categories, onClose, onSave, onDelete, isMobile }) {
+function CategoryDialog({ isOpen, category, categories, onClose, onSave, onDelete }) {
   let title = "New category";
   if (category) {
     title = "Edit category";
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title} isMobile={isMobile} size="sm">
-      {isOpen && (
-        <CategoryForm
-          category={category}
-          categories={categories}
-          onClose={onClose}
-          onSave={onSave}
-          onDelete={onDelete}
-        />
-      )}
+    <Modal isOpen={isOpen} onClose={onClose} title={title}>
+      <CategoryForm
+        category={category}
+        categories={categories}
+        onClose={onClose}
+        onSave={onSave}
+        onDelete={onDelete}
+      />
     </Modal>
   );
 }
@@ -105,7 +103,7 @@ function CategoryForm({ category, categories, onClose, onSave, onDelete }) {
               aria-invalid={nameError !== ""}
               aria-describedby={nameError ? "category-name-error" : undefined}
               autoComplete="off"
-              autoFocus
+              data-autofocus
             />
           </div>
           {nameError && (
@@ -154,7 +152,7 @@ function CategoryForm({ category, categories, onClose, onSave, onDelete }) {
         </fieldset>
 
         {submitError && (
-          <p className="category-form__error" role="alert">
+          <p className="error-message" role="alert">
             {submitError}
           </p>
         )}

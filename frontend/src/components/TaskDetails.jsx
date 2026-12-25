@@ -1,287 +1,305 @@
-import { useState } from "react";
-import { Circle, CircleCheck, CircleDot, Star, Trash2, X } from "lucide-react";
-import Checkbox from "./Checkbox.jsx";
-import SegmentedControl from "./SegmentedControl.jsx";
-import DueDateField from "./DueDateField.jsx";
+import { useEffect, useRef, useState } from "react";
+import {
+  CalendarDays,
+  Check,
+  CircleCheck,
+  Clock3,
+  Flag,
+  Pencil,
+  Plus,
+  Tag,
+  Trash2,
+  Undo2,
+} from "lucide-react";
 import SubtaskList from "./SubtaskList.jsx";
-import { formatTimeAgo } from "../utils/dateUtils.js";
+import {
+  MAX_DATE_KEY,
+  MIN_DATE_KEY,
+  buildDueDateIso,
+  getDateKey,
+  getTimeValue,
+  hasSpecificTime,
+  isUsableDateKey,
+} from "../utils/dateUtils.js";
 import {
   DESCRIPTION_MAX_LENGTH,
   PRIORITY_OPTIONS,
+  STATUS_OPTIONS,
   TITLE_MAX_LENGTH,
   isTaskCompleted,
-  isTaskOverdue,
 } from "../utils/taskUtils.js";
 import "./TaskDetails.css";
 
-const STATUS_CONTROL_OPTIONS = [
-  { value: "PENDING", label: "Pending", icon: Circle },
-  { value: "IN_PROGRESS", label: "In progress", icon: CircleDot },
-  { value: "COMPLETED", label: "Done", icon: CircleCheck },
-];
+// Wait until the user stops typing for this long before saving (in milliseconds).
+const TYPING_DELAY = 600;
 
-const PRIORITY_COLORS = {
-  URGENT: "var(--priority-urgent)",
-  HIGH: "var(--priority-high)",
-  MEDIUM: "var(--priority-medium)",
-  LOW: "var(--priority-low)",
-};
-
-const PRIORITY_CONTROL_OPTIONS = PRIORITY_OPTIONS.map((option) => ({
-  ...option,
-  color: PRIORITY_COLORS[option.value],
-}));
-
-// Grows a textarea to fit its text, so long titles never need a scrollbar.
-function resizeTextarea(textarea) {
-  if (!textarea) {
-    return;
-  }
-  textarea.style.height = "auto";
-  textarea.style.height = `${textarea.scrollHeight}px`;
+function getSavedDate(task) {
+  return task.dueDate ? getDateKey(new Date(task.dueDate)) : "";
 }
 
-// The task editor. Every change is saved straight away:
-// buttons and dropdowns save on click, text fields save when you leave them.
+function getSavedTime(task) {
+  if (task.dueDate && hasSpecificTime(task.dueDate)) {
+    return getTimeValue(new Date(task.dueDate));
+  }
+  return "";
+}
+
+// The content of the task details panel. Every change is saved automatically.
 //
-// The parent renders this with key={task.id}, so React creates a fresh
-// component (with fresh text drafts) whenever a different task is opened.
+// Text and date fields keep a local "draft", so an answer from the server
+// can never change the text while the user is still typing.
 function TaskDetails({
   task,
   categories,
   now,
-  onClose,
-  onSaveChanges,
+  errorMessage,
+  onSave,
+  onToggleComplete,
   onDelete,
-  onCreateSubtask,
-  onToggleSubtask,
-  onRenameSubtask,
-  onDeleteSubtask,
+  onCreateCategory,
+  onEditCategory,
+  subtaskActions,
 }) {
   const [titleDraft, setTitleDraft] = useState(task.title);
   const [descriptionDraft, setDescriptionDraft] = useState(task.description || "");
-  const [titleError, setTitleError] = useState("");
+  const [dateDraft, setDateDraft] = useState(() => getSavedDate(task));
+  const [timeDraft, setTimeDraft] = useState(() => getSavedTime(task));
+  const titleRef = useRef(null);
 
   const isCompleted = isTaskCompleted(task);
-  const isOverdue = isTaskOverdue(task, now);
+  const isTitleEmpty = titleDraft.trim() === "";
 
-  function saveTitle() {
-    const trimmedTitle = titleDraft.trim();
+  // Grow the title field with its text, so long titles never need a scrollbar.
+  useEffect(() => {
+    const textarea = titleRef.current;
+    textarea.style.height = "auto";
+    textarea.style.height = `${textarea.scrollHeight}px`;
+  }, [titleDraft]);
 
-    if (trimmedTitle === "") {
-      // Titles can't be empty: show a hint and put the old title back.
-      setTitleError("A task needs a title.");
-      setTitleDraft(task.title);
-      return;
-    }
+  function handleTitleChange(event) {
+    // A title is always one line, even when text with line breaks is pasted.
+    const newTitle = event.target.value.replace(/\s*\n\s*/g, " ");
+    setTitleDraft(newTitle);
 
-    setTitleError("");
-    if (trimmedTitle !== task.title) {
-      onSaveChanges({ title: trimmedTitle });
+    if (newTitle.trim() !== "") {
+      onSave({ title: newTitle.trim() }, TYPING_DELAY);
     }
   }
 
   function handleTitleKeyDown(event) {
-    // Enter saves instead of adding a new line.
     if (event.key === "Enter") {
       event.preventDefault();
-      event.currentTarget.blur();
     }
   }
 
-  function saveDescription() {
-    const trimmedDescription = descriptionDraft.trim();
-    const currentDescription = task.description || "";
-
-    if (trimmedDescription !== currentDescription) {
-      // An empty description is saved as null (no description).
-      onSaveChanges({ description: trimmedDescription === "" ? null : trimmedDescription });
+  function handleTitleBlur() {
+    // A task can't exist without a title, so put the last saved one back.
+    if (isTitleEmpty) {
+      setTitleDraft(task.title);
     }
   }
 
-  function handleCategoryChange(event) {
-    const newCategoryId = event.target.value;
-    onSaveChanges({ categoryId: newCategoryId === "" ? null : newCategoryId });
+  function handleDescriptionChange(event) {
+    const newDescription = event.target.value;
+    setDescriptionDraft(newDescription);
+    // The backend stores "no description" as null.
+    onSave({ description: newDescription.trim() || null }, TYPING_DELAY);
   }
 
-  const descriptionIsLong = descriptionDraft.length > DESCRIPTION_MAX_LENGTH - 500;
+  function handleDateChange(event) {
+    const newDateKey = event.target.value;
+    setDateDraft(newDateKey);
+
+    if (newDateKey === "") {
+      onSave({ dueDate: null }, TYPING_DELAY);
+    } else if (isUsableDateKey(newDateKey)) {
+      onSave({ dueDate: buildDueDateIso(newDateKey, timeDraft) }, TYPING_DELAY);
+    }
+  }
+
+  function handleDateBlur() {
+    // An unfinished date was never saved, so show the real one again.
+    if (dateDraft !== "" && !isUsableDateKey(dateDraft)) {
+      setDateDraft(getSavedDate(task));
+    }
+    if (dateDraft === "") {
+      setTimeDraft("");
+    }
+  }
+
+  function handleTimeChange(event) {
+    const newTime = event.target.value;
+    // A time needs a day, so use today when there is no date yet.
+    const newDateKey = isUsableDateKey(dateDraft) ? dateDraft : getDateKey(now);
+
+    setTimeDraft(newTime);
+    setDateDraft(newDateKey);
+    onSave({ dueDate: buildDueDateIso(newDateKey, newTime) }, TYPING_DELAY);
+  }
 
   return (
     <div className="task-details">
-      {/* ---------- Top bar ---------- */}
-      <div className="task-details__toolbar">
-        <span className="task-details__eyebrow">
-          {isOverdue && <span className="task-details__overdue">Overdue</span>}
-          {!isOverdue && "Task details"}
-        </span>
+      <textarea
+        ref={titleRef}
+        className="task-details__title"
+        value={titleDraft}
+        rows={1}
+        maxLength={TITLE_MAX_LENGTH}
+        onChange={handleTitleChange}
+        onKeyDown={handleTitleKeyDown}
+        onBlur={handleTitleBlur}
+        aria-label="Task name"
+        aria-invalid={isTitleEmpty}
+        dir="auto"
+      />
+      {isTitleEmpty && (
+        <p className="field-error" role="alert">
+          A task needs a name.
+        </p>
+      )}
 
-        <div className="task-details__toolbar-actions">
-          <button
-            type="button"
-            className="icon-button task-details__star"
-            data-starred={task.isStarred}
-            aria-pressed={task.isStarred}
-            aria-label={task.isStarred ? "Unstar task" : "Star task"}
-            title={task.isStarred ? "Unstar" : "Star"}
-            onClick={() => onSaveChanges({ isStarred: !task.isStarred })}
+      {errorMessage && (
+        <p className="error-message" role="alert">
+          {errorMessage}
+        </p>
+      )}
+
+      {/* ---------- Properties ---------- */}
+      <label className="task-details__property">
+        <span className="task-details__label">
+          <CircleCheck size={18} aria-hidden="true" />
+          Status
+        </span>
+        <select
+          className="task-details__value"
+          value={task.status}
+          onChange={(event) => onSave({ status: event.target.value })}
+        >
+          {STATUS_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="task-details__property">
+        <span className="task-details__label">
+          <CalendarDays size={18} aria-hidden="true" />
+          Due date
+        </span>
+        <input
+          type="date"
+          className="task-details__value"
+          value={dateDraft}
+          min={MIN_DATE_KEY}
+          max={MAX_DATE_KEY}
+          onChange={handleDateChange}
+          onBlur={handleDateBlur}
+        />
+      </label>
+
+      <label className="task-details__property">
+        <span className="task-details__label">
+          <Clock3 size={18} aria-hidden="true" />
+          Time
+        </span>
+        <input
+          type="time"
+          className="task-details__value"
+          value={dateDraft === "" ? "" : timeDraft}
+          onChange={handleTimeChange}
+        />
+      </label>
+
+      <label className="task-details__property">
+        <span className="task-details__label">
+          <Flag size={18} aria-hidden="true" />
+          Priority
+        </span>
+        <select
+          className="task-details__value"
+          value={task.priority}
+          onChange={(event) => onSave({ priority: event.target.value })}
+        >
+          {PRIORITY_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <div className="task-details__property">
+        <label className="task-details__label" htmlFor="details-category">
+          <Tag size={18} aria-hidden="true" />
+          Category
+        </label>
+        <div className="task-details__category">
+          <select
+            id="details-category"
+            className="task-details__value"
+            value={task.categoryId || ""}
+            onChange={(event) => onSave({ categoryId: event.target.value || null })}
           >
-            <Star size={18} fill={task.isStarred ? "currentColor" : "none"} />
-          </button>
+            <option value="">No category</option>
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </select>
+
+          {task.category && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={`Edit category ${task.category.name}`}
+              title="Edit category"
+              onClick={() => onEditCategory(task.category)}
+            >
+              <Pencil size={16} aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             className="icon-button"
-            aria-label="Delete task"
-            title="Delete task"
-            onClick={onDelete}
+            aria-label="New category"
+            title="New category"
+            onClick={onCreateCategory}
           >
-            <Trash2 size={17} />
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Close details"
-            title="Close (Esc)"
-            onClick={onClose}
-          >
-            <X size={19} />
+            <Plus size={18} aria-hidden="true" />
           </button>
         </div>
       </div>
 
-      <div className="task-details__body">
-        {/* ---------- Title ---------- */}
-        <div className="task-details__title-row">
-          <Checkbox
-            checked={isCompleted}
-            onChange={() => onSaveChanges({ status: isCompleted ? "PENDING" : "COMPLETED" })}
-            label={isCompleted ? "Reopen task" : "Complete task"}
-            priority={task.priority}
-          />
-          <div className="task-details__title-field">
-            <textarea
-              ref={resizeTextarea}
-              className="task-details__title"
-              data-completed={isCompleted}
-              value={titleDraft}
-              rows={1}
-              maxLength={TITLE_MAX_LENGTH}
-              onChange={(event) => {
-                setTitleDraft(event.target.value);
-                resizeTextarea(event.target);
-              }}
-              onBlur={saveTitle}
-              onKeyDown={handleTitleKeyDown}
-              aria-label="Task title"
-              aria-invalid={titleError !== ""}
-              aria-describedby={titleError ? "task-title-error" : undefined}
-            />
-            {titleError && (
-              <p id="task-title-error" className="field-error">
-                {titleError}
-              </p>
-            )}
-          </div>
-        </div>
+      {/* ---------- Description ---------- */}
+      <label className="task-details__section-title" htmlFor="details-description">
+        Description
+      </label>
+      <textarea
+        id="details-description"
+        className="textarea task-details__description"
+        value={descriptionDraft}
+        onChange={handleDescriptionChange}
+        placeholder="Add a note…"
+        maxLength={DESCRIPTION_MAX_LENGTH}
+        dir="auto"
+      />
 
-        {/* ---------- Properties ---------- */}
-        <div className="task-details__properties">
-          <div className="task-details__property">
-            <span className="field-label" id="details-status-label">Status</span>
-            <SegmentedControl
-              options={STATUS_CONTROL_OPTIONS}
-              value={task.status}
-              onChange={(newStatus) => onSaveChanges({ status: newStatus })}
-              ariaLabel="Status"
-              size="full"
-            />
-          </div>
+      {/* ---------- Subtasks ---------- */}
+      <SubtaskList subtasks={task.subtasks} actions={subtaskActions} />
 
-          <div className="task-details__property">
-            <span className="field-label">Priority</span>
-            <SegmentedControl
-              options={PRIORITY_CONTROL_OPTIONS}
-              value={task.priority}
-              onChange={(newPriority) => onSaveChanges({ priority: newPriority })}
-              ariaLabel="Priority"
-              size="full"
-            />
-          </div>
-
-          <div className="task-details__property">
-            <span className="field-label">Due date</span>
-            <DueDateField
-              value={task.dueDate}
-              onChange={(newDueDate) => onSaveChanges({ dueDate: newDueDate })}
-              now={now}
-              idPrefix="details-due"
-            />
-          </div>
-
-          <div className="task-details__property">
-            <label className="field-label" htmlFor="details-category">
-              Category
-            </label>
-            <select
-              id="details-category"
-              className="select"
-              value={task.categoryId || ""}
-              onChange={handleCategoryChange}
-            >
-              <option value="">No category</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* ---------- Description ---------- */}
-        <div className="task-details__property">
-          <label className="field-label" htmlFor="details-description">
-            Description
-          </label>
-          <textarea
-            id="details-description"
-            className="textarea task-details__description"
-            value={descriptionDraft}
-            onChange={(event) => setDescriptionDraft(event.target.value)}
-            onBlur={saveDescription}
-            placeholder="Add notes, links or context…"
-            rows={4}
-            maxLength={DESCRIPTION_MAX_LENGTH}
-          />
-          {descriptionIsLong && (
-            <p className="field-hint">
-              {descriptionDraft.length} / {DESCRIPTION_MAX_LENGTH} characters
-            </p>
-          )}
-        </div>
-
-        {/* ---------- Subtasks ---------- */}
-        <SubtaskList
-          subtasks={task.subtasks}
-          onCreate={onCreateSubtask}
-          onToggle={onToggleSubtask}
-          onRename={onRenameSubtask}
-          onDelete={onDeleteSubtask}
-        />
-
-        {/* ---------- History ---------- */}
-        <p className="task-details__history">
-          Created {formatTimeAgo(task.createdAt, now)}
-          {task.completedAt && ` · Completed ${formatTimeAgo(task.completedAt, now)}`}
-          {!task.completedAt && ` · Updated ${formatTimeAgo(task.updatedAt, now)}`}
-        </p>
-
-        <button
-          type="button"
-          className="button button--danger-ghost task-details__delete"
-          onClick={onDelete}
-        >
-          <Trash2 size={16} aria-hidden="true" />
-          Delete task
+      {/* ---------- Buttons ---------- */}
+      <div className="task-details__footer">
+        <button type="button" className="button button--danger-ghost" onClick={onDelete}>
+          <Trash2 size={19} aria-hidden="true" />
+          Delete
+        </button>
+        <button type="button" className="button button--primary" onClick={onToggleComplete}>
+          {isCompleted && <Undo2 size={18} aria-hidden="true" />}
+          {!isCompleted && <Check size={18} aria-hidden="true" />}
+          {isCompleted ? "Reopen" : "Complete"}
         </button>
       </div>
     </div>
