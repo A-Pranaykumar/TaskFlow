@@ -1,0 +1,55 @@
+# Checks every pull request and every push to main.
+# It never deploys, never runs database migrations and needs no secrets.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Adds a "Run workflow" button on GitHub.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # A dummy address. Nothing listens on port 1, and the tests use a fake database.
+      DATABASE_URL: postgresql://test:test@127.0.0.1:1/taskflow_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      # Only creates code from the schema. It does not connect to a database.
+      - run: npx prisma generate
+      - run: npm run lint
+      - run: npm test
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      # Too many workers at once can make tests time out.
+      - run: npm test -- --maxWorkers=2
+      - run: npm run build

@@ -187,8 +187,8 @@ percentages below are **measurements**, not enforced rules. If coverage falls, t
 - **Mocks can be wrong.** The backend has 100%, but the fake database accepts things that PostgreSQL might refuse.
 - **Excluded files are not counted.** The file that creates the real database connection is one of them.
 
-One case to reproduce is two quick subtask ticks that both fail. The box may show the wrong state. The code for undoing a tick **is** covered, but no test
-combines two failures. See [Known technical limitations](ARCHITECTURE.md#known-technical-limitations).
+One example was two quick subtask ticks that both fail. The code for undoing a tick was covered, but the box still showed the wrong state,
+because no test combined two failures. This is fixed and tested now.
 
 ## Verified historical results
 
@@ -295,8 +295,8 @@ These protections overlap on purpose. If one is removed by accident, the others 
 jsdom has no layout, so the setup replaces scrolling and dialogs with simple versions. Tests of these features check the logic, not
 the real appearance.
 
-**Recommended next steps** (not implemented): tests against a separate, temporary PostgreSQL database, a few browser tests with a tool
-such as Playwright, and automatic test runs on GitHub.
+**Recommended next steps** (not implemented): tests against a separate, temporary PostgreSQL database, and a few browser tests with a tool
+such as Playwright.
 
 ## Manual QA checklist
 

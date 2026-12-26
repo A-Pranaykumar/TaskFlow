@@ -12,6 +12,8 @@ files are placeholders and do not describe releases.
 - Task management: add, edit, complete, reopen and delete tasks, with due dates, priorities, categories and subtasks.
 - Express API and PostgreSQL database with the first Prisma migration, `20261224153155_init_task_schema`.
 - Automated frontend and backend tests with Vitest and V8 coverage.
+- A GitHub Actions workflow that runs lint, tests and the frontend build, without secrets or a real database.
+- ESLint for the backend, and Prettier for the whole project.
 - The frontend keeps pending task edits in memory after HTTP 429 and offers Retry after a wait.
 - Vercel Services configuration for the frontend and the backend on one address.
 - Project documentation: README, contributing guide, security policy, changelog, and documents about features, architecture, API, database, testing
@@ -39,6 +41,10 @@ files are placeholders and do not describe releases.
 - Edits are only undone when the backend really refused them. They are kept after 401, 403, 408 and unreadable answers.
 - Deleting a category no longer makes other waiting edits of its tasks fail.
 - Date recognition leaves expressions such as "today's" and "5pm to 6pm" in the task name.
+- The API only accepts due dates from 2000 to 2099, like the website. An old record outside this range no longer crashes the page.
+- After several failed ticks, a subtask shows the state that was really saved.
+- Deleting a subtask or category that is already gone is no longer an error.
+- The status and the completion time of a task are always saved together.
 - A new task that could not be added stays on the page until it is added or discarded, and the browser warns before leaving.
 
 ### Security

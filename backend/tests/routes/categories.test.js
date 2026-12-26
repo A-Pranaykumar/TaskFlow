@@ -110,7 +110,9 @@ describe("POST /api/categories", () => {
     prismaMock.category.findFirst.mockResolvedValue(null);
     prismaMock.category.create.mockResolvedValue(makeCategory());
 
-    const response = await request(app).post("/api/categories").send({ name: "a".repeat(50) });
+    const response = await request(app)
+      .post("/api/categories")
+      .send({ name: "a".repeat(50) });
 
     expect(response.status).toBe(201);
   });
@@ -122,7 +124,9 @@ describe("PATCH /api/categories/:id", () => {
     prismaMock.category.findFirst.mockResolvedValue(null);
     prismaMock.category.update.mockResolvedValue(makeCategory({ name: "WORK" }));
 
-    const response = await request(app).patch(`/api/categories/${CATEGORY_ID}`).send({ name: "WORK" });
+    const response = await request(app)
+      .patch(`/api/categories/${CATEGORY_ID}`)
+      .send({ name: "WORK" });
 
     expect(response.status).toBe(200);
     expect(response.body.data.name).toBe("WORK");
@@ -148,7 +152,9 @@ describe("PATCH /api/categories/:id", () => {
     prismaMock.category.findUnique.mockResolvedValue(makeCategory());
     prismaMock.category.findFirst.mockResolvedValue(makeCategory({ name: "Home" }));
 
-    const response = await request(app).patch(`/api/categories/${CATEGORY_ID}`).send({ name: "home" });
+    const response = await request(app)
+      .patch(`/api/categories/${CATEGORY_ID}`)
+      .send({ name: "home" });
 
     expect(response.status).toBe(409);
     expect(response.body.message).toBe(DUPLICATE_MESSAGE);
@@ -187,9 +193,8 @@ describe("invalid and missing categories", () => {
   test.each(["patch", "delete"])("%s returns 404 for a missing category", async (method) => {
     prismaMock.category.findUnique.mockResolvedValue(null);
 
-    const response = await request(app)
-      [method](`/api/categories/${CATEGORY_ID}`)
-      .send({ name: "A" });
+    const client = request(app);
+    const response = await client[method](`/api/categories/${CATEGORY_ID}`).send({ name: "A" });
 
     expect(response.status).toBe(404);
     expect(response.body.message).toBe("Category not found");

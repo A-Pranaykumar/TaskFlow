@@ -182,7 +182,9 @@ Everything that starts with `VITE_` becomes public. Never use it for a secret.
 | `npm run build` | Create the Prisma Client | Create the website in `dist/` |
 | `npm start` | API without automatic restart | Not available |
 | `npm run preview` | Not available | Show the built website locally |
-| `npm run lint` | Not available | Check the code with ESLint |
+| `npm run lint` | Check the code with ESLint | Check the code with ESLint |
+| `npm run format` | Format the code with Prettier | Format the code with Prettier |
+| `npm run format:check` | Only report unformatted files | Only report unformatted files |
 | `npm test` | Run all tests | Run all tests |
 | `npm run test:watch` | Tests in watch mode | Tests in watch mode |
 | `npm run test:coverage` | Tests with coverage | Tests with coverage |
@@ -243,7 +245,7 @@ New here? Read Features, then Architecture, then Database.
 
 **Needed before a public release:** login, task ownership, firewall blocking with 429, and a tested backup and migration process.
 
-**Useful later:** automatic test runs, browser tests, pagination and a time zone per user.
+**Useful later:** browser tests, pagination and a time zone per user.
 
 ## License
 

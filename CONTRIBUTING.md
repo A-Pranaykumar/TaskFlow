@@ -26,14 +26,14 @@ This guide explains how to make a change safely.
 | Topic | State |
 | --- | --- |
 | ESLint in the frontend | Configured. You start it yourself with `npm run lint`. |
-| ESLint in the backend | **Not configured** |
-| Prettier or another formatter | **Not configured** |
-| GitHub Actions | No workflows are committed in `.github/workflows`. |
+| ESLint in the backend | Configured. You start it yourself with `npm run lint`. |
+| Prettier | Configured. `npm run format:check` still reports older files, so GitHub does not check it. |
+| GitHub Actions | [ci.yml](.github/workflows/ci.yml) runs lint, tests and the frontend build for pull requests and for pushes to `main`. |
 | Git hooks | None in the repository |
 | Minimum test coverage | **Not configured** |
 | Branch protection on GitHub | Unknown. It cannot be seen in the repository. |
 
-A green pull request page therefore does not mean that tests have run. Run them yourself.
+GitHub does not check the formatting or the test coverage. Unless branch protection is switched on, a failed run does not block merging.
 
 ## Setup
 
@@ -115,8 +115,8 @@ One commit should contain one idea, so that it can be understood and reverted al
 These describe the existing code:
 
 - JavaScript with ES modules (`import` and `export`), without TypeScript.
-- Two spaces, semicolons and double quotes in the application code. `vite.config.js` and `eslint.config.js` in the frontend use single quotes without
-  semicolons. Keep the style of the file that you edit.
+- Two spaces, semicolons and double quotes. Prettier takes care of this. Format the files you edit, for example with
+  `npx prettier --write src/App.jsx`. `npm run format` changes the whole project, so commit that separately.
 - Clear, complete names, such as `getTodayProgress`. Yes-or-no values start with `is`, `has` or `can`.
 - Constants for special numbers, such as `TYPING_DELAY`.
 - Comments explain **why** in simple English.
@@ -167,6 +167,7 @@ Run these before each pull request:
 
 ```bash
 # in backend/
+npm run lint
 npm test
 
 # in frontend/
@@ -210,7 +211,7 @@ Describe what exists. Mark plans clearly as plans, and name the commit and date 
 
 - [ ] The description explains what changed and why.
 - [ ] The change has one purpose.
-- [ ] Tests pass in both projects, and the frontend lint and build pass.
+- [ ] Lint and tests pass in both projects, and the frontend build passes.
 - [ ] New behavior and errors are tested.
 - [ ] UI changes were checked in light and dark mode, on a small screen and with the keyboard.
 - [ ] No secret, private data or generated file is included.

@@ -178,7 +178,9 @@ describe("GET /api/tasks", () => {
   test("accepts a search of exactly 200 characters", async () => {
     prismaMock.task.findMany.mockResolvedValue([]);
 
-    const response = await request(app).get("/api/tasks").query({ search: "a".repeat(200) });
+    const response = await request(app)
+      .get("/api/tasks")
+      .query({ search: "a".repeat(200) });
 
     expect(response.status).toBe(200);
   });
@@ -306,7 +308,11 @@ describe("POST /api/tasks", () => {
     ["a missing title", {}, "title is required and cannot be empty"],
     ["a title with only spaces", { title: "   " }, "title is required and cannot be empty"],
     ["a long title", { title: "a".repeat(201) }, "title must be 200 characters or fewer"],
-    ["a numeric description", { title: "A", description: 5 }, "description must be a string or null"],
+    [
+      "a numeric description",
+      { title: "A", description: 5 },
+      "description must be a string or null",
+    ],
     [
       "a long description",
       { title: "A", description: "a".repeat(5001) },
@@ -323,7 +329,11 @@ describe("POST /api/tasks", () => {
       "priority must be one of: LOW, MEDIUM, HIGH, URGENT",
     ],
     ["a star that is text", { title: "A", isStarred: "yes" }, "isStarred must be true or false"],
-    ["an invalid category", { title: "A", categoryId: "abc" }, "categoryId must be a valid ID or null"],
+    [
+      "an invalid category",
+      { title: "A", categoryId: "abc" },
+      "categoryId must be a valid ID or null",
+    ],
     ["a field set by the server", { title: "A", completedAt: null }, "Unknown fields: completedAt"],
     ["a list instead of an object", [], "Request body must be a JSON object"],
   ])("rejects %s", async (description, body, expectedError) => {
@@ -342,6 +352,38 @@ describe("POST /api/tasks", () => {
 
     expect(response.status).toBe(400);
     expect(response.body.errors[0]).toContain("dueDate must be an ISO date-time with timezone");
+  });
+
+  // The website only supports these years. The day counts as seen in India.
+  test.each([
+    ["the first supported moment", "2000-01-01T00:00:00+05:30"],
+    ["the same moment, written in UTC", "1999-12-31T18:30:00.000Z"],
+    ["the last supported minute", "2099-12-31T23:59:00+05:30"],
+  ])("accepts %s as a due date", async (description, dueDate) => {
+    prismaMock.task.create.mockResolvedValue(makeTask());
+
+    const response = await request(app).post("/api/tasks").send({ title: "A", dueDate });
+
+    expect(response.status).toBe(201);
+    expect(prismaMock.task.create.mock.calls[0][0].data.dueDate).toEqual(new Date(dueDate));
+  });
+
+  test.each([
+    ["year 50", "0050-01-01T10:30:00Z"],
+    ["the last minute of 1999", "1999-12-31T23:59:00+05:30"],
+    ["1 January 2100 in India", "2100-01-01T00:00:00+05:30"],
+    ["the same moment, written in UTC", "2099-12-31T18:30:00.000Z"],
+    ["year 9999", "9999-12-31T23:59:00Z"],
+  ])("rejects %s as a due date", async (description, dueDate) => {
+    const created = await request(app).post("/api/tasks").send({ title: "A", dueDate });
+    const updated = await request(app).patch(`/api/tasks/${TASK_ID}`).send({ dueDate });
+
+    for (const response of [created, updated]) {
+      expect(response.status).toBe(400);
+      expect(response.body.errors).toEqual([
+        "dueDate must be between 2000-01-01 and 2099-12-31 (India time)",
+      ]);
+    }
   });
 
   test("rejects a due date that is not on the calendar", async () => {
@@ -409,7 +451,9 @@ describe("PATCH /api/tasks/:id", () => {
     prismaMock.task.findUnique.mockResolvedValue(makeTask({ status: "PENDING" }));
     prismaMock.task.update.mockResolvedValue(makeTask({ status: "COMPLETED", completedAt: NOW }));
 
-    const response = await request(app).patch(`/api/tasks/${TASK_ID}`).send({ status: "COMPLETED" });
+    const response = await request(app)
+      .patch(`/api/tasks/${TASK_ID}`)
+      .send({ status: "COMPLETED" });
 
     expect(prismaMock.task.update.mock.calls[0][0].data).toEqual({
       status: "COMPLETED",
@@ -419,7 +463,9 @@ describe("PATCH /api/tasks/:id", () => {
   });
 
   test("reopening a task removes the completion time", async () => {
-    prismaMock.task.findUnique.mockResolvedValue(makeTask({ status: "COMPLETED", completedAt: NOW }));
+    prismaMock.task.findUnique.mockResolvedValue(
+      makeTask({ status: "COMPLETED", completedAt: NOW })
+    );
     prismaMock.task.update.mockResolvedValue(makeTask());
 
     await request(app).patch(`/api/tasks/${TASK_ID}`).send({ status: "PENDING" });
@@ -430,16 +476,27 @@ describe("PATCH /api/tasks/:id", () => {
     });
   });
 
+  // Another request can change the task between reading and saving it. So the status and
+  // the completion time are always saved together, even when the status looks unchanged.
+  const EARLIER = new Date("2026-12-20T06:00:00.000Z");
+
   test.each([
-    ["COMPLETED", "COMPLETED"],
-    ["PENDING", "IN_PROGRESS"],
-  ])("going from %s to %s leaves the completion time alone", async (oldStatus, newStatus) => {
-    prismaMock.task.findUnique.mockResolvedValue(makeTask({ status: oldStatus }));
+    ["completing it again keeps the first time", "COMPLETED", EARLIER, "COMPLETED", EARLIER],
+    ["completing it again adds a missing time", "COMPLETED", null, "COMPLETED", NOW],
+    ["an old leftover time is not reused", "PENDING", EARLIER, "COMPLETED", NOW],
+    ["an open task never has a time", "PENDING", null, "IN_PROGRESS", null],
+  ])("%s", async (description, oldStatus, oldTime, newStatus, expectedTime) => {
+    prismaMock.task.findUnique.mockResolvedValue(
+      makeTask({ status: oldStatus, completedAt: oldTime })
+    );
     prismaMock.task.update.mockResolvedValue(makeTask({ status: newStatus }));
 
     await request(app).patch(`/api/tasks/${TASK_ID}`).send({ status: newStatus });
 
-    expect(prismaMock.task.update.mock.calls[0][0].data).toEqual({ status: newStatus });
+    expect(prismaMock.task.update.mock.calls[0][0].data).toEqual({
+      status: newStatus,
+      completedAt: expectedTime,
+    });
   });
 
   test("null removes the description, due date and category", async () => {

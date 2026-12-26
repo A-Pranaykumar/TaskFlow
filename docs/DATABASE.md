@@ -203,7 +203,7 @@ See [Date-only tasks](FEATURES.md#date-only-tasks-and-2359) for the consequences
 | Category name unique, ignoring case | Yes | Yes | Only exact duplicates |
 | Color is a hex code | Yes | Yes | Only the length |
 | Status and priority values | Yes | Yes | Yes, enums |
-| Due date between 2000 and 2099 | Yes | No | No |
+| Due date between 2000 and 2099 | Yes | Yes | No |
 | `completedAt` matches `status` | No | Yes | No |
 
 **Known gap:** two requests that create "Work" and "work" at the same moment could both pass the API check,

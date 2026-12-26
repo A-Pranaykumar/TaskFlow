@@ -12,6 +12,7 @@ import {
   getTodayRangeInKolkata,
   getDueTodayCondition,
   getOverdueCondition,
+  isSupportedDueDate,
   isTaskOverdue,
 } from "../utils/taskDateHelpers.js";
 
@@ -39,7 +40,15 @@ const ALLOWED_TASK_FIELDS = [
 ];
 
 // The only query parameters GET /api/tasks understands.
-const ALLOWED_QUERY_PARAMS = ["search", "status", "priority", "categoryId", "view", "sortBy", "order"];
+const ALLOWED_QUERY_PARAMS = [
+  "search",
+  "status",
+  "priority",
+  "categoryId",
+  "view",
+  "sortBy",
+  "order",
+];
 const ALLOWED_VIEWS = ["today", "upcoming", "overdue", "starred"];
 const ALLOWED_SORT_FIELDS = ["createdAt", "dueDate", "priority"];
 const ALLOWED_SORT_ORDERS = ["asc", "desc"];
@@ -165,12 +174,14 @@ function validateTaskBody(body, isCreating) {
       taskData.dueDate = null;
     } else {
       const dueDate = parseDateTime(body.dueDate);
-      if (dueDate) {
-        taskData.dueDate = dueDate;
-      } else {
+      if (!dueDate) {
         errors.push(
           'dueDate must be an ISO date-time with timezone, for example "2026-12-25T10:30:00.000Z", or null'
         );
+      } else if (!isSupportedDueDate(dueDate)) {
+        errors.push("dueDate must be between 2000-01-01 and 2099-12-31 (India time)");
+      } else {
+        taskData.dueDate = dueDate;
       }
     }
   }
@@ -229,7 +240,11 @@ function validateTaskQuery(query) {
   }
 
   // "none" is a special value that means "tasks without a category".
-  if (query.categoryId !== undefined && query.categoryId !== "none" && !isValidUuid(query.categoryId)) {
+  if (
+    query.categoryId !== undefined &&
+    query.categoryId !== "none" &&
+    !isValidUuid(query.categoryId)
+  ) {
     errors.push('categoryId must be a valid ID or "none"');
   }
 
@@ -429,20 +444,15 @@ export async function updateTask(req, res) {
   }
 
   // Keep completedAt in step with the status:
-  // - becoming COMPLETED  -> remember when it was completed
-  // - leaving COMPLETED   -> the task was reopened, so clear the completion time
-  // - no real change      -> leave completedAt as it is
-  if (taskData.status !== undefined) {
+  // - COMPLETED        -> the completion time (completing it again keeps the first time)
+  // - any other status -> no completion time
+  // Both are always saved together. Another request may have changed the task since we
+  // read it above, so we can't leave completedAt out when the status looks unchanged.
+  if (taskData.status === TaskStatus.COMPLETED) {
     const wasCompleted = existingTask.status === TaskStatus.COMPLETED;
-    const isNowCompleted = taskData.status === TaskStatus.COMPLETED;
-
-    if (isNowCompleted && !wasCompleted) {
-      taskData.completedAt = new Date();
-    }
-
-    if (!isNowCompleted && wasCompleted) {
-      taskData.completedAt = null;
-    }
+    taskData.completedAt = (wasCompleted && existingTask.completedAt) || new Date();
+  } else if (taskData.status !== undefined) {
+    taskData.completedAt = null;
   }
 
   const updatedTask = await prisma.task.update({

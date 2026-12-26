@@ -737,6 +737,76 @@ describe("creating and deleting tasks", () => {
 });
 
 // ------------------------------------------------------
+// RECORDS THAT ARE ALREADY GONE
+// ------------------------------------------------------
+
+describe("a record that was already deleted, for example in another tab", () => {
+  const work = makeCategory();
+  const subtask = makeSubtask();
+  const task = makeTask({ categoryId: work.id, category: work, subtasks: [subtask] });
+
+  const deletions = [
+    ["task", "DELETE /tasks/task-1", (data) => data.deleteTask("task-1")],
+    ["subtask", "DELETE /subtasks/subtask-1", (data) => data.deleteSubtask("task-1", subtask)],
+    ["category", "DELETE /categories/category-1", (data) => data.deleteCategory(work.id)],
+  ];
+
+  test.each(deletions)("deleting the %s again works", async (name, requestName, runDeletion) => {
+    const { result } = await loadHook({
+      tasks: [task],
+      categories: [work],
+      answers: { [requestName]: () => apiError(404, "Not found") },
+    });
+
+    await act(() => runDeletion(result.current));
+
+    const { tasks, categories } = result.current;
+    expect(tasks).toHaveLength(name === "task" ? 0 : 1);
+    if (name === "subtask") {
+      expect(tasks[0].subtasks).toEqual([]);
+    }
+    if (name === "category") {
+      expect(categories).toEqual([]);
+      expect(tasks[0]).toMatchObject({ categoryId: null, category: null });
+    }
+  });
+
+  test.each(deletions)(
+    "a 404 page of the hosting platform does not remove the %s",
+    async (name, requestName, runDeletion) => {
+      const { result } = await loadHook({
+        tasks: [task],
+        categories: [work],
+        answers: { [requestName]: () => strangeAnswer(404) },
+      });
+
+      await expectToFail(() => runDeletion(result.current), "Request failed (404)");
+
+      expect(result.current.tasks).toEqual([task]);
+      expect(result.current.categories).toEqual([work]);
+    }
+  );
+
+  test("changing it shows the reason and loads the real data", async () => {
+    const loadAnswers = [[task], [makeTask()]];
+    const { result } = await loadHook({
+      answers: {
+        "GET /tasks": () => loadAnswers.shift(),
+        "PATCH /subtasks/subtask-1": () => apiError(404, "Subtask not found"),
+      },
+    });
+
+    await expectToFail(
+      () => result.current.renameSubtask("task-1", subtask, "New"),
+      "Subtask not found"
+    );
+    await passTime();
+
+    expect(result.current.tasks[0].subtasks).toEqual([]);
+  });
+});
+
+// ------------------------------------------------------
 // SUBTASKS
 // ------------------------------------------------------
 
@@ -804,6 +874,39 @@ describe("subtasks", () => {
     expect(result.current.tasks[0].subtasks[0].isCompleted).toBe(false);
   });
 
+  // "ok" and "fails" are the answers to the ticks. The box starts empty.
+  test.each([
+    [["fails", "fails"], false],
+    [["fails", "fails", "fails"], false],
+    [["ok", "fails"], true],
+    [["fails", "ok"], false],
+    [["ok", "fails", "fails"], true],
+  ])("quick ticks with the answers %j end with the saved state", async (answers, expected) => {
+    const waitingAnswers = answers.map(() => Promise.withResolvers());
+    const nextAnswers = [...waitingAnswers];
+    const { result } = await loadHook({
+      tasks,
+      answers: { [SAVE_SUBTASK]: () => nextAnswers.shift().promise },
+    });
+
+    for (let index = 0; index < answers.length; index += 1) {
+      act(() => {
+        const current = result.current.tasks[0].subtasks[0];
+        result.current.toggleSubtask("task-1", current).catch(() => {});
+      });
+    }
+    const lastChoice = result.current.tasks[0].subtasks[0].isCompleted;
+
+    for (const [index, answer] of answers.entries()) {
+      // The newest choice stays visible until its own answer arrives.
+      expect(result.current.tasks[0].subtasks[0].isCompleted).toBe(lastChoice);
+      waitingAnswers[index].resolve(answer === "ok" ? makeSubtask() : apiError(500, "Problem"));
+      await passTime();
+    }
+
+    expect(result.current.tasks[0].subtasks[0].isCompleted).toBe(expected);
+  });
+
   test("a failed subtask does not block the next one", async () => {
     const { result } = await loadHook({
       answers: {
@@ -830,7 +933,10 @@ describe("categories", () => {
 
   test("a new category is placed in alphabetical order", async () => {
     const home = makeCategory({ id: "category-2", name: "Home" });
-    const { result } = await loadHook({ categories: [work], answers: { "POST /categories": home } });
+    const { result } = await loadHook({
+      categories: [work],
+      answers: { "POST /categories": home },
+    });
 
     await act(() => result.current.createCategory({ name: "Home" }));
 
@@ -1073,14 +1179,19 @@ describe("categories", () => {
           { description: "Long text", categoryId: work.id },
           { description: "Long text" },
         ]);
-        expect(result.current.tasks[0]).toMatchObject({ description: "Long text", categoryId: null });
+        expect(result.current.tasks[0]).toMatchObject({
+          description: "Long text",
+          categoryId: null,
+        });
         expect(result.current.saveStatuses["task-1"]).toBe("saved");
         expect(result.current.refusedMessage).toBe("");
       }
     );
 
     test("a refused save that only changed the category ends quietly", async () => {
-      const { result, saveAnswer, deleteAnswer } = await startSaveAndDeletion({ categoryId: work.id });
+      const { result, saveAnswer, deleteAnswer } = await startSaveAndDeletion({
+        categoryId: work.id,
+      });
 
       deleteAnswer.resolve({});
       saveAnswer.resolve(apiError(400, "Category not found"));

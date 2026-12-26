@@ -124,6 +124,16 @@ test("formatShortDate adds the year only when it is a different year", () => {
   expect(formatShortDate(buildDueDateIso("2027-01-03", ""), NOW)).toBe("3 Jan 2027");
 });
 
+// The UI never creates such dates, but an old record can still contain one.
+test.each([
+  ["0050-01-01T10:30:00.000Z", "1 Jan 0050"],
+  ["2100-01-01T10:30:00.000Z", "1 Jan 2100"],
+  ["9999-12-31T23:59:00.000Z", "10000-01-01"],
+])("the unsupported date %s is shown without a crash", (isoString, expected) => {
+  expect(formatShortDate(isoString, NOW)).toBe(expected);
+  expect(formatDueLabel(isoString, NOW)).toContain(expected);
+});
+
 test("formats full dates and custom patterns", () => {
   expect(formatLongDate(NOW)).toBe("Friday, 25 December");
   expect(formatDateKey("2026-12-25", "EEE")).toBe("Fri");

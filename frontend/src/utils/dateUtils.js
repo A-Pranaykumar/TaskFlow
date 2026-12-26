@@ -1,4 +1,4 @@
-import { addDays, differenceInCalendarDays, format, parseISO } from "date-fns";
+import { addDays, differenceInCalendarDays, format, isValid, parseISO } from "date-fns";
 
 // The backend uses India time (Asia/Kolkata) for "today", "upcoming" and "overdue".
 // The frontend uses the same timezone everywhere, so the two always agree,
@@ -44,7 +44,8 @@ function getKolkataParts(date) {
 // The India calendar day of a moment, for example "2026-12-25".
 export function getDateKey(date) {
   const parts = getKolkataParts(date);
-  return `${parts.year}-${parts.month}-${parts.day}`;
+  // The year 50 is written as "0050", because a key always has four digits for the year.
+  return `${parts.year.padStart(4, "0")}-${parts.month}-${parts.day}`;
 }
 
 // The India clock time of a moment, for example "14:30".
@@ -83,7 +84,10 @@ export function isUsableDateKey(dateKey) {
 
 // Formats a key with a date-fns pattern, for example ("2026-12-25", "EEE") -> "Fri".
 export function formatDateKey(dateKey, pattern) {
-  return format(keyToCalendarDate(dateKey), pattern);
+  const calendarDate = keyToCalendarDate(dateKey);
+  // date-fns can't read years after 9999. The API no longer accepts them, but one old
+  // record must never crash the whole page. So show the key itself.
+  return isValid(calendarDate) ? format(calendarDate, pattern) : dateKey;
 }
 
 // ------------------------------------------------------

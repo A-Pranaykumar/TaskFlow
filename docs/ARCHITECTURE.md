@@ -268,7 +268,7 @@ An **optimistic update** shows a change before the server confirms it.
 | Action | Optimistic? | If it fails |
 | --- | --- | --- |
 | Edit, complete or reopen a task | Yes | Kept for retry, or undone when refused |
-| Tick a subtask | Yes | The tick is put back |
+| Tick a subtask | Yes | After the last answer, the box shows what was really saved |
 | Create a task, category or subtask | No | The form keeps the text |
 | Delete anything, rename a subtask, edit a category | No | Nothing changes, and a message appears |
 
@@ -398,7 +398,7 @@ Further details:
 2. The client waits for the running save to settle. A timeout can leave the outcome on the server uncertain.
 3. The DELETE request is sent.
 4. **Success, or 404 from the backend:** the task and its waiting edits are removed. A 404 means that it was already gone, which is
-   what the user wanted. A 404 page of the hosting platform does not count.
+   what the user wanted. A 404 page of the hosting platform does not count. Subtasks and categories follow the same rule.
 5. **Another error:** the task stays, and the dialog shows the reason. Waiting edits are saved after all. An edit that had
    already failed waits for Retry.
 
@@ -628,7 +628,6 @@ These points were found by reading the code.
 
 | Topic | Detail |
 | --- | --- |
-| Two failed subtask ticks | If a box is ticked twice quickly and **both** requests fail, the second rollback leaves it in the opposite state. A reload corrects it. |
 | Refused status stays | After a refused edit, the details show "Not saved" until the next edit of that task, even when the reason is no longer visible |
 | Last minute of the day | A date-only task is due at 23:59:00, so it can become overdue shortly before midnight. A code comment says that this happens only "once the day is over". |
 | Drafts live in memory only | Unsaved edits and failed new tasks are lost after a reload. The browser only warns. |

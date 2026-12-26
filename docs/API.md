@@ -169,7 +169,7 @@ are sorted from oldest to newest.
 | `status` | string | Optional | `PENDING` (default), `IN_PROGRESS`, `COMPLETED` |
 | `priority` | string | Optional | `LOW`, `MEDIUM` (default), `HIGH`, `URGENT` |
 | `isStarred` | boolean | Optional | Default `false` |
-| `dueDate` | string or null | Optional | ISO date-time **with a time zone**, such as `2026-12-28T17:00:00+05:30` |
+| `dueDate` | string or null | Optional | ISO date-time **with a time zone**, such as `2026-12-28T17:00:00+05:30`. The day in India must be from 2000-01-01 to 2099-12-31. |
 | `categoryId` | string or null | Optional | ID of an existing category |
 
 All fields are optional in a PATCH. `completedAt`, `createdAt` and `updatedAt` are managed by the server, and
@@ -299,7 +299,9 @@ The server keeps `completedAt` in step with the status:
 | --- | --- |
 | Any other status to `COMPLETED` | Set to the current time |
 | `COMPLETED` to any other status | Cleared |
-| No change into or out of `COMPLETED` | Unchanged |
+| `COMPLETED` again | The first time is kept |
+| Between two other statuses | Stays empty |
+| A request without `status` | Unchanged |
 
 Send `null` for `description`, `dueDate` or `categoryId` to remove the value.
 

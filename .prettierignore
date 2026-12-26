@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+package-lock.json
+
+# Generated files and build outputs
+backend/generated/
+dist/
+build/
+coverage/
+.vercel/
+
+# Local AI assistant skills
+.agents/
+.claude/
+.windsurf/
+skills-lock.json
+
+# Design drafts
+design-prototypes/
+
+# Documentation is wrapped by hand
+*.md

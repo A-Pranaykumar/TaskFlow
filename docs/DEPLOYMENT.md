@@ -93,7 +93,8 @@ The dashboard showed the GitHub repository connected. The protected preview used
 at `8ae39d1`. The Production entry showed `main` at `ef4ea21`, the initial commit. Its root page returned
 404. A deployment marked **Ready** can still lack the app.
 
-The repository contains no GitHub Actions workflow for tests. Run the checks before deploying.
+A GitHub Actions workflow, [ci.yml](../.github/workflows/ci.yml), runs lint, tests and the frontend build. It never deploys and is not
+connected to Vercel, so check its result before deploying.
 
 ## Project configuration
 

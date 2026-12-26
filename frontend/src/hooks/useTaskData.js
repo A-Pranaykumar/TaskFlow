@@ -11,6 +11,24 @@ function sortCategories(categories) {
   return [...categories].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+// True when our own backend says that a record does not exist (any more).
+// A 404 page of the hosting platform is not a refusal, so it doesn't count.
+function isAlreadyGone(error) {
+  return error.isRefused && error.status === 404;
+}
+
+// Waits for a delete request. If the record is already gone, for example because it was
+// deleted in another tab, that is exactly what the user wants. So it is not an error.
+async function waitForDeletion(deletion) {
+  try {
+    await deletion;
+  } catch (error) {
+    if (!isAlreadyGone(error)) {
+      throw error;
+    }
+  }
+}
+
 // Keeps all tasks and categories in memory and saves every change to the backend.
 //
 // How saving a task works:
@@ -52,6 +70,8 @@ export function useTaskData() {
   const runningSavesRef = useRef({}); // { taskId: promise that ends when saving is done }
   const deletingTaskIdsRef = useRef([]); // tasks that are being deleted right now
   const subtaskQueueRef = useRef(Promise.resolve());
+  // { subtaskId: { waitingCount, savedValue } } while ticks of a subtask are being saved
+  const subtaskTicksRef = useRef({});
   const deletedCategoryIdsRef = useRef([]); // categories that were deleted on this page
   const categoryDeletionRef = useRef(Promise.resolve()); // ends when the last deletion is done
 
@@ -87,9 +107,7 @@ export function useTaskData() {
           return;
         }
 
-        confirmedTasksRef.current = Object.fromEntries(
-          loadedTasks.map((task) => [task.id, task])
-        );
+        confirmedTasksRef.current = Object.fromEntries(loadedTasks.map((task) => [task.id, task]));
         categoriesRef.current = loadedCategories;
 
         // Put edits that are still waiting to be saved back on top of the loaded tasks.
@@ -141,7 +159,8 @@ export function useTaskData() {
       return await sendRequest();
     } catch (error) {
       // The server may still have saved it, for example after a timeout. Load again to find out.
-      if (error.isUncertain) {
+      // Or the record was deleted elsewhere, so our list is outdated.
+      if (error.isUncertain || isAlreadyGone(error)) {
         isReloadNeededRef.current = true;
       }
       throw error;
@@ -402,13 +421,9 @@ export function useTaskData() {
 
     let deleteError = null;
     try {
-      await trackWrite(() => api.deleteTask(taskId));
+      await trackWrite(() => waitForDeletion(api.deleteTask(taskId)));
     } catch (error) {
-      // 404 means the task is already gone, which is exactly what the user wants.
-      // It must come from our backend: the hosting platform has 404 pages as well.
-      if (!error.isRefused || error.status !== 404) {
-        deleteError = error;
-      }
+      deleteError = error;
     }
     deletingTaskIdsRef.current = deletingTaskIdsRef.current.filter((id) => id !== taskId);
 
@@ -458,14 +473,27 @@ export function useTaskData() {
 
   async function toggleSubtask(taskId, subtask) {
     const isCompleted = !subtask.isCompleted;
-    // Tick the box straight away, and put it back if saving fails.
+    // Without earlier ticks that are still waiting, the box shows what the server has.
+    const ticks = subtaskTicksRef.current[subtask.id] || {
+      waitingCount: 0,
+      savedValue: subtask.isCompleted,
+    };
+    subtaskTicksRef.current[subtask.id] = ticks;
+    ticks.waitingCount += 1;
+
+    // Tick the box straight away.
     updateSubtaskInState(taskId, subtask.id, { isCompleted });
 
     try {
       await runInOrder(() => api.updateSubtask(subtask.id, { isCompleted }));
-    } catch (error) {
-      updateSubtaskInState(taskId, subtask.id, { isCompleted: !isCompleted });
-      throw error;
+      ticks.savedValue = isCompleted;
+    } finally {
+      ticks.waitingCount -= 1;
+      // After the last answer, show what was really saved. Until then, keep the newest choice.
+      if (ticks.waitingCount === 0) {
+        delete subtaskTicksRef.current[subtask.id];
+        updateSubtaskInState(taskId, subtask.id, { isCompleted: ticks.savedValue });
+      }
     }
   }
 
@@ -475,7 +503,7 @@ export function useTaskData() {
   }
 
   async function deleteSubtask(taskId, subtask) {
-    await runInOrder(() => api.deleteSubtask(subtask.id));
+    await runInOrder(() => waitForDeletion(api.deleteSubtask(subtask.id)));
     updateTaskInState(taskId, (task) => ({
       ...task,
       subtasks: task.subtasks.filter((item) => item.id !== subtask.id),
@@ -510,7 +538,7 @@ export function useTaskData() {
   }
 
   async function deleteCategoryEverywhere(categoryId) {
-    await trackWrite(() => api.deleteCategory(categoryId));
+    await trackWrite(() => waitForDeletion(api.deleteCategory(categoryId)));
 
     deletedCategoryIdsRef.current.push(categoryId);
     changeCategories(categoriesRef.current.filter((category) => category.id !== categoryId));
