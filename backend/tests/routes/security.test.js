@@ -132,7 +132,9 @@ describe("null characters", () => {
     ["post", `/api/tasks/${TASK_ID}/subtasks`, "title"],
     ["patch", `/api/subtasks/${SUBTASK_ID}`, "title"],
   ])("%s %s rejects them in %s", async (method, path, field) => {
-    const response = await request(app)[method](path).send({ [field]: "Buy\0milk" });
+    const response = await request(app)
+      [method](path)
+      .send({ [field]: "Buy\0milk" });
 
     expect(response.status).toBe(400);
     expect(response.body).toEqual({

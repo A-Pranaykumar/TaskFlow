@@ -97,7 +97,11 @@ function CategoryForm({ category, categories, onClose, onSave, onDelete }) {
             Name
           </label>
           <div className="category-form__name">
-            <span className="color-dot category-form__preview" style={{ background: color }} aria-hidden="true" />
+            <span
+              className="color-dot category-form__preview"
+              style={{ background: color }}
+              aria-hidden="true"
+            />
             <input
               ref={nameRef}
               id="category-name"

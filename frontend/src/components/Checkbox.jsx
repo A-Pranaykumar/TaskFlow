@@ -14,7 +14,13 @@ function Checkbox({ checked, onChange, label }) {
     >
       <span className="checkbox__circle">
         {/* pathLength="1" lets the CSS "draw" the check mark from 0 to 1. */}
-        <svg className="checkbox__mark" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+        <svg
+          className="checkbox__mark"
+          viewBox="0 0 24 24"
+          width="15"
+          height="15"
+          aria-hidden="true"
+        >
           <path d="M20 6 9 17l-5-5" pathLength="1" />
         </svg>
       </span>

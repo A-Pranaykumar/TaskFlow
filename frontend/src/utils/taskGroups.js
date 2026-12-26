@@ -6,7 +6,13 @@ import {
   SunMedium,
   Sunrise,
 } from "lucide-react";
-import { addDaysToKey, formatShortDate, formatTime, getDateKey, hasSpecificTime } from "./dateUtils.js";
+import {
+  addDaysToKey,
+  formatShortDate,
+  formatTime,
+  getDateKey,
+  hasSpecificTime,
+} from "./dateUtils.js";
 import { isTaskCompleted, isTaskOverdue } from "./taskUtils.js";
 
 // The groups, in the order they appear on the page.

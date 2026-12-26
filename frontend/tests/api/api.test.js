@@ -22,7 +22,13 @@ describe("every function sends the right request and returns the data", () => {
     ["createCategory", [{ name: "Work" }], "POST", "/categories", { name: "Work" }],
     ["updateCategory", ["c1", { name: "Home" }], "PATCH", "/categories/c1", { name: "Home" }],
     ["createSubtask", ["t1", "Step"], "POST", "/tasks/t1/subtasks", { title: "Step" }],
-    ["updateSubtask", ["s1", { isCompleted: true }], "PATCH", "/subtasks/s1", { isCompleted: true }],
+    [
+      "updateSubtask",
+      ["s1", { isCompleted: true }],
+      "PATCH",
+      "/subtasks/s1",
+      { isCompleted: true },
+    ],
   ])("%s(%j)", async (functionName, args, method, path, body) => {
     // Lists arrive as an array, single records as an object.
     const isList = functionName === "fetchTasks" || functionName === "fetchCategories";
@@ -290,7 +296,10 @@ describe("did our backend really refuse the change?", () => {
   });
 
   test("not signed in and not allowed have different explanations", async () => {
-    mockApi({ "PATCH /tasks/t1": () => strangeAnswer(401), "GET /tasks": () => strangeAnswer(403) });
+    mockApi({
+      "PATCH /tasks/t1": () => strangeAnswer(401),
+      "GET /tasks": () => strangeAnswer(403),
+    });
 
     await expect(saveTitle()).rejects.toThrow("Sign in again");
     await expect(api.fetchTasks("")).rejects.toThrow("You don't have permission");

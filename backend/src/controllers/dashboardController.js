@@ -9,21 +9,15 @@ export async function getDashboardStats(req, res) {
 
   // These counts don't depend on each other, so we run them at the same time
   // with Promise.all instead of waiting for each one in turn.
-  const [
-    totalTasks,
-    completedTasks,
-    pendingTasks,
-    inProgressTasks,
-    overdueTasks,
-    todayTasks,
-  ] = await Promise.all([
-    prisma.task.count(),
-    prisma.task.count({ where: { status: TaskStatus.COMPLETED } }),
-    prisma.task.count({ where: { status: TaskStatus.PENDING } }),
-    prisma.task.count({ where: { status: TaskStatus.IN_PROGRESS } }),
-    prisma.task.count({ where: getOverdueCondition(now) }),
-    prisma.task.count({ where: getDueTodayCondition(now) }),
-  ]);
+  const [totalTasks, completedTasks, pendingTasks, inProgressTasks, overdueTasks, todayTasks] =
+    await Promise.all([
+      prisma.task.count(),
+      prisma.task.count({ where: { status: TaskStatus.COMPLETED } }),
+      prisma.task.count({ where: { status: TaskStatus.PENDING } }),
+      prisma.task.count({ where: { status: TaskStatus.IN_PROGRESS } }),
+      prisma.task.count({ where: getOverdueCondition(now) }),
+      prisma.task.count({ where: getDueTodayCondition(now) }),
+    ]);
 
   // Avoid dividing by zero when there are no tasks yet.
   let completionPercentage = 0;

@@ -71,16 +71,28 @@ function getEmptyMessage(activeView, isSearching) {
     return { icon: SearchX, title: "No matching tasks", message: "Try a different word." };
   }
   if (activeView === "all") {
-    return { icon: CheckCheck, title: "Your list is clear", message: "Use Add task to write down your first one." };
+    return {
+      icon: CheckCheck,
+      title: "Your list is clear",
+      message: "Use Add task to write down your first one.",
+    };
   }
   if (activeView === "completed") {
-    return { icon: CheckCheck, title: "No completed tasks yet", message: "Tick a task to see it here." };
+    return {
+      icon: CheckCheck,
+      title: "No completed tasks yet",
+      message: "Tick a task to see it here.",
+    };
   }
   if (activeView === "overdue") {
     return { icon: CheckCheck, title: "Nothing is overdue", message: "You're all caught up." };
   }
   if (activeView === "noDate") {
-    return { icon: CheckCheck, title: "No tasks without a date", message: "Everything has a due date." };
+    return {
+      icon: CheckCheck,
+      title: "No tasks without a date",
+      message: "Everything has a due date.",
+    };
   }
   return {
     icon: CheckCheck,

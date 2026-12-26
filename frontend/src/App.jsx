@@ -444,7 +444,10 @@ function App() {
     }
 
     // A new category is immediately used for the task that is open.
-    const newCategory = await runWithNotice(() => data.createCategory(categoryData), failureMessage);
+    const newCategory = await runWithNotice(
+      () => data.createCategory(categoryData),
+      failureMessage
+    );
     if (selectedTaskId) {
       data.saveTaskChanges(selectedTaskId, { categoryId: newCategory.id });
     }

@@ -31,7 +31,13 @@ describe("CategoryDialog", () => {
         onDelete={onDelete}
       />
     );
-    return { user: userEvent.setup(), onSave, onClose, onDelete, nameField: screen.getByLabelText("Name") };
+    return {
+      user: userEvent.setup(),
+      onSave,
+      onClose,
+      onDelete,
+      nameField: screen.getByLabelText("Name"),
+    };
   }
 
   test("creates a category with a name and color", async () => {
@@ -226,9 +232,7 @@ describe("ConfirmDialog", () => {
   });
 
   test("stays open and shows why the action failed", async () => {
-    const { user, onClose } = renderDialog(
-      vi.fn().mockRejectedValue(new Error("No connection."))
-    );
+    const { user, onClose } = renderDialog(vi.fn().mockRejectedValue(new Error("No connection.")));
 
     await user.click(getButton("Delete task"));
 

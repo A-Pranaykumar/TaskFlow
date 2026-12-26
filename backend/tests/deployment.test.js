@@ -49,7 +49,14 @@ describe("builds", () => {
     expect(backendPackage.scripts.build).toBe("prisma generate");
 
     // npm also runs these scripts by itself during an installation or build.
-    const automaticScripts = ["preinstall", "install", "postinstall", "prepare", "prebuild", "postbuild"];
+    const automaticScripts = [
+      "preinstall",
+      "install",
+      "postinstall",
+      "prepare",
+      "prebuild",
+      "postbuild",
+    ];
     for (const { scripts } of [backendPackage, frontendPackage]) {
       for (const name of automaticScripts) {
         expect(scripts).not.toHaveProperty(name);

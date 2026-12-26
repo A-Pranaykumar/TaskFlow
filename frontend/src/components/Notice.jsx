@@ -43,7 +43,12 @@ function Notice({ type = "success", message, detail, actions = [], onTimeout }) 
       </div>
 
       {actions.map((action) => (
-        <button key={action.label} type="button" className="notice__action" onClick={action.onClick}>
+        <button
+          key={action.label}
+          type="button"
+          className="notice__action"
+          onClick={action.onClick}
+        >
           {action.label}
         </button>
       ))}

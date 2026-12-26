@@ -64,14 +64,17 @@ describe("CLIENT_URL", () => {
     ]);
   });
 
-  test.each(["*", "tasks.example.com", "ftp://example.com", "https://example.com/app", "https://a.com,"])(
-    'rejects "%s"',
-    (CLIENT_URL) => {
-      expect(() => readSettings({ DATABASE_URL, CLIENT_URL })).toThrow(
-        "CLIENT_URL must contain addresses like https://example.com"
-      );
-    }
-  );
+  test.each([
+    "*",
+    "tasks.example.com",
+    "ftp://example.com",
+    "https://example.com/app",
+    "https://a.com,",
+  ])('rejects "%s"', (CLIENT_URL) => {
+    expect(() => readSettings({ DATABASE_URL, CLIENT_URL })).toThrow(
+      "CLIENT_URL must contain addresses like https://example.com"
+    );
+  });
 });
 
 describe("PORT", () => {

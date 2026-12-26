@@ -53,7 +53,9 @@ describe("a task that could not be added", () => {
     for (let round = 0; round < 2; round += 1) {
       await user.click(screen.getByRole("button", { name: "Edit again" }));
       expect(within(getDialog()).getByLabelText("Task name")).toHaveValue("Call mum");
-      expect(within(getDialog()).getByRole("button", { name: /^Due Tomorrow, 5:00\sPM/ })).toBeInTheDocument();
+      expect(
+        within(getDialog()).getByRole("button", { name: /^Due Tomorrow, 5:00\sPM/ })
+      ).toBeInTheDocument();
       await closeDialog(user);
       expect(screen.getAllByText('"Call mum" was not added.')).toHaveLength(1);
     }

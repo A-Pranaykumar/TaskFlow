@@ -75,7 +75,9 @@ function TaskRow({ task, groupId, now, isHighlighted, onOpen, onToggleComplete }
             <span className="task-row__title" dir="auto">
               <span className="task-row__title-text">{task.title}</span>
             </span>
-            {!isCompleted && <TaskRowMeta task={task} timeLabel={getRowTimeLabel(task, groupId, now)} />}
+            {!isCompleted && (
+              <TaskRowMeta task={task} timeLabel={getRowTimeLabel(task, groupId, now)} />
+            )}
           </span>
 
           {!isCompleted && (

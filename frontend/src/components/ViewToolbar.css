@@ -26,7 +26,9 @@
   font-size: 0.97rem;
   font-weight: 700;
   white-space: nowrap;
-  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
 }
 
 .toolbar__view:hover,

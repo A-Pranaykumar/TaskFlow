@@ -98,7 +98,9 @@ test.each(SIGNALS)("%s finishes running requests before closing the database", a
   await once(server, "listening");
 
   // then() sends the request immediately.
-  const responsePromise = request(server).get("/slow").then((response) => response);
+  const responsePromise = request(server)
+    .get("/slow")
+    .then((response) => response);
   await requestArrived.promise;
   const stopping = sendSignal(signal);
   expect(server.listening).toBe(false);

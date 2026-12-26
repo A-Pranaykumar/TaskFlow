@@ -41,7 +41,9 @@
   height: 34px;
   border-radius: 50%;
   color: #ffffff;
-  transition: transform var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
+  transition:
+    transform var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
 }
 
 /* An invisible, larger area that makes the circles easier to tap. */
@@ -61,7 +63,9 @@
 
 .color-swatch[aria-pressed="true"],
 .color-swatch--custom[data-selected="true"] {
-  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text);
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--text);
 }
 
 /* The custom swatch shows many colors until one is picked. */

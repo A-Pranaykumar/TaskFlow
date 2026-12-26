@@ -1,5 +1,13 @@
 import { useRef, useState } from "react";
-import { CalendarCheck, CalendarDays, LoaderCircle, Plus, SunMedium, Sunrise, X } from "lucide-react";
+import {
+  CalendarCheck,
+  CalendarDays,
+  LoaderCircle,
+  Plus,
+  SunMedium,
+  Sunrise,
+  X,
+} from "lucide-react";
 import Modal from "./Modal.jsx";
 import { useIsMounted } from "../hooks/useIsMounted.js";
 import {

@@ -68,12 +68,15 @@ describe("finding a time", () => {
     expect(parseTaskText(text, TODAY)).toEqual({ title: "Call mum", dateKey: "", time });
   });
 
-  test.each(["Call mum 24:00", "Call mum 9:75", "Call mum 13pm", "Buy 5 apples", "Read chapter 12"])(
-    'does not find a time in "%s"',
-    (text) => {
-      expect(parseTaskText(text, TODAY)).toEqual({ title: text, dateKey: "", time: "" });
-    }
-  );
+  test.each([
+    "Call mum 24:00",
+    "Call mum 9:75",
+    "Call mum 13pm",
+    "Buy 5 apples",
+    "Read chapter 12",
+  ])('does not find a time in "%s"', (text) => {
+    expect(parseTaskText(text, TODAY)).toEqual({ title: text, dateKey: "", time: "" });
+  });
 });
 
 describe("day and time together", () => {
@@ -134,7 +137,12 @@ describe("text that only looks like a date or time stays unchanged", () => {
     ["Meeting tomorrow 5pm to 6pm", "Meeting 5pm to 6pm", TOMORROW, ""],
     ["Read today's news tomorrow", "Read today's news", TOMORROW, ""],
     ["Read today's news at 5pm", "Read today's news", "", "17:00"],
-    ["Prepare tomorrow's presentation today 9:30", "Prepare tomorrow's presentation", TODAY, "09:30"],
+    [
+      "Prepare tomorrow's presentation today 9:30",
+      "Prepare tomorrow's presentation",
+      TODAY,
+      "09:30",
+    ],
   ])('"%s": the clear part is still found', (text, title, dateKey, time) => {
     expect(parseTaskText(text, TODAY)).toEqual({ title, dateKey, time });
   });

@@ -55,7 +55,11 @@ describe("POST /api/tasks/:taskId/subtasks", () => {
     ["a missing title", {}, "title is required and cannot be empty"],
     ["a title with only spaces", { title: " " }, "title is required and cannot be empty"],
     ["a long title", { title: "a".repeat(201) }, "title must be 200 characters or fewer"],
-    ["text instead of true or false", { title: "A", isCompleted: "no" }, "isCompleted must be true or false"],
+    [
+      "text instead of true or false",
+      { title: "A", isCompleted: "no" },
+      "isCompleted must be true or false",
+    ],
     ["another task's ID in the body", { title: "A", taskId: TASK_ID }, "Unknown fields: taskId"],
     ["a list instead of an object", [], "Request body must be a JSON object"],
   ])("rejects %s", async (description, body, expectedError) => {

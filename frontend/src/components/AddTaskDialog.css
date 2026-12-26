@@ -55,7 +55,9 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   font-size: var(--text-sm);
-  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
 }
 
 .add-task__shortcut:hover,
