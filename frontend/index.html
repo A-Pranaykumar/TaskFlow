@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/taskflow-icon.svg?v=2" />
+    <!--
+      viewport-fit=cover lets us use the phone's safe areas (notch, home bar).
+      interactive-widget=resizes-content shrinks the page when the on-screen keyboard opens,
+      so bottom sheets stay visible above the keyboard.
+    -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="description" content="TaskFlow — a calm, focused personal task manager." />
+    <meta name="theme-color" content="#F4F6F9" />
+    <title>TaskFlow</title>
+
+    <!--
+      Applies the saved theme BEFORE the page is drawn (see public/theme-init.js).
+      Don't add "defer", "async" or type="module": the script would run too late.
+    -->
+    <script src="/theme-init.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

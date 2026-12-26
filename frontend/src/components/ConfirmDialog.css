@@ -1,0 +1,22 @@
+.confirm__message {
+  color: var(--text-secondary);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.confirm__error {
+  margin-top: var(--space-4);
+}
+
+.confirm__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-6);
+}
+
+@media (max-width: 600px) {
+  .confirm__actions {
+    flex-direction: column-reverse;
+  }
+}

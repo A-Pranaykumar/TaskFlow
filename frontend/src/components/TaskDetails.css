@@ -1,0 +1,85 @@
+/* The title looks like a heading but is an editable field. */
+.task-details__title {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 4px 0 12px;
+  border: none;
+  background: transparent;
+  font-size: 1.55rem;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.25;
+  resize: none;
+  overflow: hidden;
+}
+
+/* ---------- One property per line: name on the left, value on the right ---------- */
+.task-details__property {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  min-height: 53px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-base);
+}
+
+.task-details__label {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 9px;
+  color: var(--text-secondary);
+}
+
+.task-details__value {
+  max-width: 65%;
+  min-height: 44px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  /* 16px text stops iOS Safari from zooming in when a field is focused. */
+  font-size: 1rem;
+  text-align: right;
+  text-align-last: right;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.task-details__category {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.task-details__category .task-details__value {
+  flex: 0 1 auto;
+  max-width: none;
+}
+
+/* ---------- Description ---------- */
+.task-details__section-title {
+  display: block;
+  margin: 25px 0 10px;
+  font-weight: 700;
+}
+
+.task-details__description {
+  min-height: 86px;
+}
+
+/* ---------- Buttons ---------- */
+.task-details__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 24px;
+  padding: 12px 0 env(safe-area-inset-bottom);
+}

@@ -1,0 +1,100 @@
+.subtasks__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 25px 0 10px;
+  font-weight: 700;
+}
+
+.subtasks__count {
+  color: var(--accent);
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.subtasks__meter {
+  height: 4px;
+  margin-bottom: 6px;
+  border-radius: 4px;
+  background: var(--progress-track);
+  overflow: hidden;
+}
+
+.subtasks__meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+
+/* ---------- One subtask ---------- */
+.subtask {
+  overflow: hidden;
+}
+
+.subtask__inner {
+  display: flex;
+  align-items: center;
+}
+
+/* Line the circle up with the text above it. */
+.subtask .checkbox {
+  justify-items: start;
+  min-width: 44px;
+  padding-left: 3px;
+}
+
+.subtask__title {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.subtask__title:focus-visible {
+  outline-offset: -3px;
+}
+
+.subtask[data-completed="true"] .subtask__title {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+}
+
+.subtask__input {
+  flex: 1;
+}
+
+.subtask__delete {
+  color: var(--text-secondary);
+}
+
+/* ---------- Add a subtask ---------- */
+.subtasks__add {
+  display: flex;
+  align-items: center;
+  margin: 10px 0;
+  padding-left: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.subtasks__add:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-glow);
+}
+
+.subtasks__add-input {
+  flex: 1;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+}
+
+.subtasks__add-button {
+  color: var(--accent);
+}

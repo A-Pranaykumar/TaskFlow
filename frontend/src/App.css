@@ -1,0 +1,45 @@
+/* ======================================================
+   APP LAYOUT
+   One centered column: header, banner, sticky toolbar, task list.
+   ====================================================== */
+
+.app {
+  width: 92%;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding-bottom: 80px;
+}
+
+/* The list is a little narrower than the banner. */
+.page {
+  width: 90%;
+  margin: 0 auto;
+}
+
+@media (max-width: 800px) {
+  .app {
+    width: 95%;
+  }
+
+  .page {
+    width: 92%;
+  }
+}
+
+/* Phones: the banner touches both edges of the screen. */
+@media (max-width: 600px) {
+  .app {
+    width: 100%;
+  }
+
+  .page {
+    width: auto;
+    margin: 0 16px;
+  }
+}
+
+@media (max-width: 365px) {
+  .page {
+    margin: 0 11px;
+  }
+}

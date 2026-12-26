@@ -1,0 +1,65 @@
+.checkbox {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  align-self: stretch;
+  min-width: 50px;
+  min-height: var(--control-height);
+}
+
+.checkbox:focus-visible {
+  outline-offset: -3px;
+}
+
+.checkbox__circle {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border: 1.6px solid var(--checkbox-border);
+  border-radius: 50%;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.2s var(--ease-out);
+}
+
+.checkbox:hover .checkbox__circle {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.checkbox:active .checkbox__circle {
+  transform: scale(0.88);
+}
+
+.checkbox[aria-checked="true"] .checkbox__circle {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+/* The check mark is hidden by pushing its dash out of sight. */
+.checkbox__mark path {
+  fill: none;
+  stroke: var(--on-accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 0.22s ease-out,
+    opacity 0.08s ease-out;
+}
+
+.checkbox[aria-checked="true"] .checkbox__mark path {
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+
+@media (max-width: 600px) {
+  .checkbox {
+    min-width: 44px;
+  }
+}

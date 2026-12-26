@@ -1,0 +1,26 @@
+/* Placeholder rows. They have the same height as real rows,
+   so the page doesn't jump when the tasks arrive. */
+.task-skeleton__heading {
+  width: 130px;
+  height: 20px;
+  margin: 28px 0 16px;
+}
+
+.task-skeleton__row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 63px;
+  padding-left: 8px;
+}
+
+.task-skeleton__circle {
+  flex-shrink: 0;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+}
+
+.task-skeleton__title {
+  height: 14px;
+}

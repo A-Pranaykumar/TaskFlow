@@ -1,0 +1,70 @@
+/* The extra 8px on both sides give the hover background of the rows some room. */
+.task-group {
+  margin: 0 -8px;
+  padding: 0 8px;
+  overflow: hidden;
+}
+
+.task-group__heading {
+  padding-top: 16px;
+}
+
+.task-group__toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 4px;
+  font-size: var(--text-group-heading);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  text-align: left;
+}
+
+.task-group__toggle:focus-visible {
+  outline-offset: -3px;
+}
+
+.task-group__icon {
+  color: var(--accent);
+}
+
+.task-group__count {
+  min-width: 25px;
+  padding: 2px 7px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.875rem;
+  letter-spacing: 0;
+  text-align: center;
+}
+
+.task-group__line {
+  flex: 1;
+  height: 1px;
+  margin: 0 5px;
+  background: var(--border);
+}
+
+.task-group__chevron {
+  margin-right: 8px;
+  color: var(--text-secondary);
+  transition: transform 0.2s ease;
+}
+
+.task-group__toggle[aria-expanded="false"] .task-group__chevron {
+  transform: rotate(-90deg);
+}
+
+.task-group__body {
+  margin: 0 -8px;
+  overflow: hidden;
+}
+
+@media (max-width: 600px) {
+  .task-group__heading {
+    padding-top: 9px;
+  }
+}

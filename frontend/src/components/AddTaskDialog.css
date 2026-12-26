@@ -1,0 +1,119 @@
+.add-task__title {
+  width: 100%;
+  padding: 12px 0;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+.add-task__title:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.add-task__title::placeholder {
+  font-weight: 400;
+}
+
+/* The recognized date, for example "Tomorrow, 5:00 PM ×". */
+.add-task__preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0 10px;
+  margin-left: -10px;
+  border-radius: var(--radius);
+  color: var(--accent);
+  font-size: var(--text-sm);
+}
+
+.add-task__preview:hover {
+  background: var(--accent-soft);
+}
+
+.add-task__shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 14px;
+}
+
+.add-task__shortcut {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: var(--text-sm);
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.add-task__shortcut:hover,
+.add-task__shortcut[aria-pressed="true"],
+.add-task__shortcut[aria-expanded="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.add-task__dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 16px;
+}
+
+.add-task__date-field {
+  flex: 1;
+  min-width: 118px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.add-task__date-field .input {
+  margin-top: 4px;
+  padding: 2px 8px;
+  color: var(--text);
+}
+
+.add-task__error {
+  margin-top: 14px;
+}
+
+.add-task__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.add-task__target {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.add-task__target span {
+  color: var(--accent);
+}
+
+@media (max-width: 365px) {
+  .add-task__shortcut {
+    gap: 5px;
+    padding: 0 8px;
+    font-size: 0.875rem;
+  }
+}
