@@ -93,6 +93,64 @@ describe("day and time together", () => {
   });
 });
 
+describe("text that only looks like a date or time stays unchanged", () => {
+  test.each([
+    // Possessive words, with a straight and a curly apostrophe.
+    "Read today's news",
+    "Read today’s news",
+    "Prepare tomorrow's presentation",
+    "Prepare tomorrow’s presentation",
+    "Today's plan",
+    // Words joined with a hyphen, dash or slash.
+    "Today-based analysis",
+    "Order same-today delivery",
+    "Compare today–tomorrow prices",
+    "Plan today/tomorrow menu",
+    // Two days: we can't know which one is meant.
+    "Call mum today or tomorrow",
+    // Time ranges and several times.
+    "Meeting from 5pm to 6pm",
+    "Meeting 5pm-6pm",
+    "Meeting 5pm - 6pm",
+    "Meeting 5pm–6pm",
+    "Meeting 5-6pm",
+    "Meeting from 5 to 6pm",
+    "Meeting between 5 and 6pm",
+    "Meeting 5pm to 6",
+    "Meeting between 5pm and 6",
+    "Meeting 5pm until 6:30pm",
+    "Lunch 12:30-13:30",
+    "Lunch 12:30 to 13:30",
+    "Call mum 5pm or 6pm",
+    // "p.m." is not supported, so 5:30 alone would be the wrong time.
+    "Call mum 5:30 p.m.",
+    // Only "10pm" would be found here.
+    "Call mum 5.10pm",
+  ])('"%s"', (text) => {
+    expect(parseTaskText(text, TODAY)).toEqual({ title: text, dateKey: "", time: "" });
+  });
+
+  test.each([
+    ["Meeting tomorrow 5pm to 6pm", "Meeting 5pm to 6pm", TOMORROW, ""],
+    ["Read today's news tomorrow", "Read today's news", TOMORROW, ""],
+    ["Read today's news at 5pm", "Read today's news", "", "17:00"],
+    ["Prepare tomorrow's presentation today 9:30", "Prepare tomorrow's presentation", TODAY, "09:30"],
+  ])('"%s": the clear part is still found', (text, title, dateKey, time) => {
+    expect(parseTaskText(text, TODAY)).toEqual({ title, dateKey, time });
+  });
+});
+
+test.each([
+  ["Call mum tomorrow 5pm", "Call mum", TOMORROW, "17:00"],
+  ["Buy milk today", "Buy milk", TODAY, ""],
+  ["tomorrow", "", TOMORROW, ""],
+  ["Standup at 10:30am", "Standup", "", "10:30"],
+  ["Buy milk - today", "Buy milk -", TODAY, ""],
+  ["Buy 5 apples 5pm", "Buy 5 apples", "", "17:00"],
+])('"%s" works as before', (text, title, dateKey, time) => {
+  expect(parseTaskText(text, TODAY)).toEqual({ title, dateKey, time });
+});
+
 test("removes extra spaces and accepts an empty text", () => {
   expect(parseTaskText("  Buy   milk  ", TODAY).title).toBe("Buy milk");
   expect(parseTaskText("", TODAY)).toEqual({ title: "", dateKey: "", time: "" });

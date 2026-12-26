@@ -585,8 +585,8 @@ The frontend is already prepared for a 429 answer. See
 | Visible in the backend log | Unexpected errors are | No, look in the Vercel dashboard |
 
 A client must therefore not assume that every error contains JSON.
-[api.js](../frontend/src/api/api.js) handles this: it ignores the body of a 429 answer, and treats an unreadable
-body as empty.
+[api.js](../frontend/src/api/api.js) handles this: it ignores the body of a 429 answer, shows only messages that have
+the format of the application, and undoes an edit only when the application itself refused it.
 
 ## Differences between the API and the UI
 

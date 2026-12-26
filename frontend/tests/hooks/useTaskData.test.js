@@ -7,6 +7,7 @@ import {
   getRequestBodies,
   mockApi,
   neverAnswer,
+  strangeAnswer,
   tooManyRequests,
 } from "../helpers/mockApi.js";
 import { makeCategory, makeSubtask, makeTask } from "../helpers/testData.js";
@@ -524,6 +525,98 @@ describe("after a refused change", () => {
 });
 
 // ------------------------------------------------------
+// ANSWERS THAT ARE NOT A REAL REFUSAL
+// ------------------------------------------------------
+
+describe("an edit is only undone when our backend refused it", () => {
+  test.each([
+    ["200 with HTML", () => strangeAnswer(200)],
+    ["200 with broken JSON", () => strangeAnswer(200, "{")],
+    ["200 without data", () => strangeAnswer(200, '{"success":true}')],
+    ["401", () => strangeAnswer(401)],
+    ["403", () => strangeAnswer(403)],
+    ["404 with HTML", () => strangeAnswer(404)],
+    ["408", () => strangeAnswer(408)],
+    ["503 with HTML", () => strangeAnswer(503)],
+  ])("%s keeps the edit, and Retry sends it once", async (description, answer) => {
+    const { result } = await loadHook({ answers: { [SAVE_TASK]: answer } });
+
+    act(() => result.current.saveTaskChanges("task-1", { description: "Long text" }));
+    await passTime();
+
+    expect(result.current.tasks[0].description).toBe("Long text");
+    expect(result.current.saveStatuses["task-1"]).toBe("error");
+    expect(result.current.refusalCounts["task-1"]).toBeUndefined();
+    expect(result.current.refusedMessage).toBe("");
+
+    // Nothing is sent again by itself, however long we wait.
+    await passTime(120000);
+    expect(getRequestBodies(SAVE_TASK)).toHaveLength(1);
+
+    mockApi({ [SAVE_TASK]: (body) => makeTask(body) });
+    act(() => result.current.retryFailedSaves());
+    await passTime();
+    expect(getRequestBodies(SAVE_TASK)).toHaveLength(2);
+    expect(getRequestBodies(SAVE_TASK)[1]).toEqual({ description: "Long text" });
+    expect(result.current.saveStatuses["task-1"]).toBe("saved");
+  });
+
+  test("explains why an edit can't be saved, until another problem follows", async () => {
+    const saveAnswers = [() => strangeAnswer(401), () => strangeAnswer(403), failToConnect];
+    const { result } = await loadHook({ answers: { [SAVE_TASK]: () => saveAnswers.shift()() } });
+
+    act(() => result.current.saveTaskChanges("task-1", { title: "New" }));
+    await passTime();
+    expect(result.current.accessMessage).toContain("Sign in again");
+
+    act(() => result.current.retryFailedSaves());
+    await passTime();
+    expect(result.current.accessMessage).toContain("You don't have permission");
+
+    act(() => result.current.retryFailedSaves());
+    await passTime();
+    expect(result.current.accessMessage).toBe("");
+    expect(result.current.tasks[0].title).toBe("New");
+  });
+
+  test("a failed deletion does not send a forbidden edit again", async () => {
+    const { result } = await loadHook({
+      answers: { [SAVE_TASK]: () => strangeAnswer(403), "DELETE /tasks/task-1": failToConnect },
+    });
+    act(() => result.current.saveTaskChanges("task-1", { title: "New" }));
+    await passTime();
+
+    await expectToFail(() => result.current.deleteTask("task-1"), "Can't reach the server");
+    await passTime();
+
+    expect(getRequestBodies(SAVE_TASK)).toHaveLength(1);
+    expect(result.current.tasks[0].title).toBe("New");
+    expect(result.current.saveStatuses["task-1"]).toBe("error");
+  });
+
+  test("a 404 page of the hosting platform does not remove the task", async () => {
+    const { result } = await loadHook({
+      answers: { "DELETE /tasks/task-1": () => strangeAnswer(404) },
+    });
+
+    await expectToFail(() => result.current.deleteTask("task-1"), "Request failed (404)");
+
+    expect(result.current.tasks).toHaveLength(1);
+  });
+
+  test("an unreadable answer loads the list again and keeps the edit", async () => {
+    const { result } = await loadHook({ answers: { [SAVE_TASK]: () => strangeAnswer(200) } });
+
+    act(() => result.current.saveTaskChanges("task-1", { title: "New" }));
+    await passTime();
+
+    expect(getRequestBodies("GET /tasks")).toHaveLength(2);
+    expect(result.current.tasks[0].title).toBe("New");
+    expect(result.current.saveStatuses["task-1"]).toBe("error");
+  });
+});
+
+// ------------------------------------------------------
 // CREATING AND DELETING
 // ------------------------------------------------------
 
@@ -817,6 +910,266 @@ describe("categories", () => {
 
     expect(result.current.categories).toEqual([]);
     expect(result.current.tasks[0]).toMatchObject({ categoryId: null, category: null });
+  });
+
+  describe("deleting one that waiting edits still use", () => {
+    const home = makeCategory({ id: "category-2", name: "Home" });
+    const DELETE_WORK = "DELETE /categories/category-1";
+
+    // Like the real backend: a category that does not exist is refused together with
+    // all other fields of the same request.
+    function saveOrRefuse(task) {
+      return (body) => {
+        if (body.categoryId === work.id) {
+          return apiError(400, "Category not found");
+        }
+        const category = body.categoryId === home.id ? home : null;
+        return { ...task, category, ...body };
+      };
+    }
+
+    test("keeps the other fields of several offline edits", async () => {
+      const first = makeTask({ id: "task-1", title: "First" });
+      const second = makeTask({ id: "task-2", title: "Second" });
+      const { result } = await loadHook({
+        tasks: [first, second],
+        categories: [home, work],
+        answers: { [SAVE_TASK]: failToConnect, "PATCH /tasks/task-2": failToConnect },
+      });
+      const edit = {
+        title: "New",
+        description: "Long text",
+        priority: "HIGH",
+        dueDate: "2026-12-25T18:29:00.000Z",
+      };
+      act(() => {
+        result.current.saveTaskChanges("task-1", { ...edit, categoryId: work.id });
+        result.current.saveTaskChanges("task-2", { status: "IN_PROGRESS", categoryId: work.id });
+      });
+      await passTime();
+
+      // The connection is back.
+      mockApi({
+        [SAVE_TASK]: saveOrRefuse(first),
+        "PATCH /tasks/task-2": saveOrRefuse(second),
+        [DELETE_WORK]: {},
+      });
+      await act(() => result.current.deleteCategory(work.id));
+      expect(result.current.tasks[0]).toMatchObject({ ...edit, categoryId: null, category: null });
+
+      act(() => result.current.retryFailedSaves());
+      await passTime();
+
+      expect(getRequestBodies(SAVE_TASK).at(-1)).toEqual(edit);
+      expect(getRequestBodies("PATCH /tasks/task-2").at(-1)).toEqual({ status: "IN_PROGRESS" });
+      expect(result.current.tasks[0]).toMatchObject({ ...edit, categoryId: null });
+      expect(result.current.tasks[1]).toMatchObject({ status: "IN_PROGRESS", categoryId: null });
+      expect(result.current.saveStatuses).toEqual({ "task-1": "saved", "task-2": "saved" });
+      expect(result.current.refusedMessage).toBe("");
+    });
+
+    test("leaves nothing to save when only the category was changed", async () => {
+      const { result } = await loadHook({
+        tasks: [makeTask({ categoryId: home.id, category: home })],
+        categories: [home, work],
+        answers: { [SAVE_TASK]: failToConnect, [DELETE_WORK]: {} },
+      });
+      act(() => result.current.saveTaskChanges("task-1", { categoryId: work.id }));
+      await passTime();
+
+      await act(() => result.current.deleteCategory(work.id));
+      act(() => result.current.retryFailedSaves());
+      await passTime(1000);
+
+      // The screen shows what the server has: the task never left "Home".
+      expect(result.current.tasks[0].category).toEqual(home);
+      expect(result.current.saveStatuses["task-1"]).toBe("");
+      expect(getRequestBodies(SAVE_TASK)).toHaveLength(1);
+    });
+
+    test("does not touch a waiting edit that uses another category", async () => {
+      const { result } = await loadHook({
+        categories: [home, work],
+        answers: { [SAVE_TASK]: failToConnect, [DELETE_WORK]: {} },
+      });
+      act(() => result.current.saveTaskChanges("task-1", { categoryId: work.id }));
+      await passTime();
+      act(() => result.current.saveTaskChanges("task-1", { categoryId: home.id }));
+      await passTime();
+
+      await act(() => result.current.deleteCategory(work.id));
+      mockApi({ [SAVE_TASK]: saveOrRefuse(makeTask()) });
+      act(() => result.current.retryFailedSaves());
+      await passTime();
+
+      expect(getRequestBodies(SAVE_TASK).at(-1)).toEqual({ categoryId: home.id });
+      expect(result.current.tasks[0].category).toEqual(home);
+    });
+
+    test("changes nothing when the deletion fails", async () => {
+      const { result } = await loadHook({
+        categories: [home, work],
+        answers: { [SAVE_TASK]: failToConnect, [DELETE_WORK]: failToConnect },
+      });
+      const edit = { description: "Long text", categoryId: work.id };
+      act(() => result.current.saveTaskChanges("task-1", edit));
+      await passTime();
+
+      await expectToFail(() => result.current.deleteCategory(work.id), "Can't reach the server");
+
+      expect(result.current.categories).toEqual([home, work]);
+      expect(result.current.tasks[0]).toMatchObject({ ...edit, category: work });
+      mockApi({ [SAVE_TASK]: (body) => makeTask({ ...body, category: work }) });
+      act(() => result.current.retryFailedSaves());
+      await passTime();
+      expect(getRequestBodies(SAVE_TASK).at(-1)).toEqual(edit);
+    });
+
+    // The save was sent before the deletion, and both answers are still missing.
+    async function startSaveAndDeletion(changes) {
+      const saveAnswer = Promise.withResolvers();
+      const deleteAnswer = Promise.withResolvers();
+      const saveAnswers = [() => saveAnswer.promise];
+      const { result } = await loadHook({
+        categories: [home, work],
+        answers: {
+          [SAVE_TASK]: (body) => (saveAnswers.shift() || saveOrRefuse(makeTask()))(body),
+          [DELETE_WORK]: () => deleteAnswer.promise,
+        },
+      });
+      act(() => result.current.saveTaskChanges("task-1", changes));
+      await passTime();
+      let deleting;
+      act(() => {
+        deleting = result.current.deleteCategory(work.id);
+        // Tests that let the deletion fail check the error themselves.
+        deleting.catch(() => {});
+      });
+      await passTime();
+      return { result, saveAnswer, deleteAnswer, deleting };
+    }
+
+    test.each(["save", "deletion"])(
+      "a refused save on its way keeps the other fields (%s answers first)",
+      async (firstAnswer) => {
+        const { result, saveAnswer, deleteAnswer } = await startSaveAndDeletion({
+          description: "Long text",
+          categoryId: work.id,
+        });
+
+        const steps = [
+          () => saveAnswer.resolve(apiError(400, "Category not found")),
+          () => deleteAnswer.resolve({}),
+        ];
+        if (firstAnswer === "deletion") {
+          steps.reverse();
+        }
+        for (const step of steps) {
+          step();
+          await passTime();
+        }
+
+        expect(getRequestBodies(SAVE_TASK)).toEqual([
+          { description: "Long text", categoryId: work.id },
+          { description: "Long text" },
+        ]);
+        expect(result.current.tasks[0]).toMatchObject({ description: "Long text", categoryId: null });
+        expect(result.current.saveStatuses["task-1"]).toBe("saved");
+        expect(result.current.refusedMessage).toBe("");
+      }
+    );
+
+    test("a refused save that only changed the category ends quietly", async () => {
+      const { result, saveAnswer, deleteAnswer } = await startSaveAndDeletion({ categoryId: work.id });
+
+      deleteAnswer.resolve({});
+      saveAnswer.resolve(apiError(400, "Category not found"));
+      await passTime();
+
+      expect(getRequestBodies(SAVE_TASK)).toHaveLength(1);
+      expect(result.current.tasks[0].categoryId).toBeNull();
+      expect(result.current.saveStatuses["task-1"]).toBe("");
+      expect(result.current.refusedMessage).toBe("");
+    });
+
+    test("a late answer does not bring the deleted category back", async () => {
+      const { result, saveAnswer, deleteAnswer } = await startSaveAndDeletion({
+        title: "New",
+        categoryId: work.id,
+      });
+
+      deleteAnswer.resolve({});
+      await passTime();
+      saveAnswer.resolve(makeTask({ title: "New", categoryId: work.id, category: work }));
+      await passTime();
+
+      expect(result.current.tasks[0]).toMatchObject({
+        title: "New",
+        categoryId: null,
+        category: null,
+      });
+    });
+
+    test("a newer choice made during the save wins", async () => {
+      const { result, saveAnswer, deleteAnswer } = await startSaveAndDeletion({
+        description: "Long text",
+        categoryId: work.id,
+      });
+
+      act(() => result.current.saveTaskChanges("task-1", { categoryId: home.id }));
+      deleteAnswer.resolve({});
+      saveAnswer.resolve(apiError(400, "Category not found"));
+      await passTime();
+
+      expect(getRequestBodies(SAVE_TASK).at(-1)).toEqual({
+        description: "Long text",
+        categoryId: home.id,
+      });
+      expect(result.current.tasks[0].category).toEqual(home);
+    });
+
+    test("a refused save is still undone when the deletion fails", async () => {
+      const { result, saveAnswer, deleteAnswer } = await startSaveAndDeletion({
+        title: "Bad",
+        categoryId: work.id,
+      });
+
+      saveAnswer.resolve(apiError(400, "Validation failed", ["title is wrong"]));
+      deleteAnswer.resolve(apiError(500, "Something went wrong on the server"));
+      await passTime();
+
+      expect(result.current.tasks[0].title).toBe("Example task");
+      expect(result.current.refusedMessage).toBe("title is wrong");
+      expect(getRequestBodies(SAVE_TASK)).toHaveLength(1);
+    });
+
+    test("a deletion without an answer does not spoil the next Retry", async () => {
+      const categoryAnswers = [[home, work], [home]];
+      const { result } = await loadHook({
+        answers: {
+          "GET /categories": () => categoryAnswers.shift(),
+          [SAVE_TASK]: failToConnect,
+          [DELETE_WORK]: neverAnswer,
+        },
+      });
+      act(() => {
+        result.current.saveTaskChanges("task-1", { title: "New", categoryId: work.id });
+      });
+      await passTime();
+      act(() => {
+        result.current.deleteCategory(work.id).catch(() => {});
+      });
+      await passTime(15000);
+      // The list was loaded again and no longer contains the category.
+      expect(result.current.categories).toEqual([home]);
+
+      mockApi({ [SAVE_TASK]: saveOrRefuse(makeTask()) });
+      act(() => result.current.retryFailedSaves());
+      await passTime();
+
+      expect(getRequestBodies(SAVE_TASK).at(-1)).toEqual({ title: "New" });
+      expect(result.current.saveStatuses["task-1"]).toBe("saved");
+    });
   });
 
   test("a failed change throws and keeps the old category", async () => {

@@ -17,25 +17,82 @@ const API_BASE_URL = getApiBaseUrl(import.meta.env.VITE_API_URL, import.meta.env
 // Stop waiting for an answer after this long (in milliseconds).
 const REQUEST_TIMEOUT = 15000;
 
+// Added to the message when a change may have reached the database.
+const MAY_BE_SAVED = "The change may still have been saved, so check before trying again.";
+
 // A custom error so components can show the server's message to the user.
 export class ApiError extends Error {
-  constructor(message, status, details, isTimeout = false) {
+  constructor(
+    message,
+    status,
+    details,
+    { isTimeout = false, isRefused = false, isUncertain = false } = {}
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.details = details;
-    // After a timeout we don't know if the server still did what we asked.
     this.isTimeout = isTimeout;
+    // true only when our backend understood the request and said no.
+    // Sending the same request again would not help.
+    this.isRefused = isRefused;
+    // true when we don't know if the server still did what we asked.
+    this.isUncertain = isUncertain;
   }
 }
 
 function createTimeoutError(method) {
-  let message = "The server took too long to answer. Please try again.";
-  if (method !== "GET") {
-    message =
-      "The server took too long to answer. The change may still have been saved, so check before trying again.";
+  const advice = method === "GET" ? "Please try again." : MAY_BE_SAVED;
+  return new ApiError(`The server took too long to answer. ${advice}`, 0, [], {
+    isTimeout: true,
+    isUncertain: true,
+  });
+}
+
+// The server could not be reached, or the connection broke while the answer was arriving.
+function createConnectionError(method, hasAnswerStarted) {
+  let message = "Can't reach the server. Check that the backend is running.";
+  if (hasAnswerStarted && method !== "GET") {
+    message = `The connection broke. ${MAY_BE_SAVED}`;
   }
-  return new ApiError(message, 0, [], true);
+  return new ApiError(message, 0, [], { isUncertain: hasAnswerStarted });
+}
+
+// These statuses don't say that something is wrong with the change itself:
+// not signed in, not allowed, too slow, too many requests.
+const NOT_A_REFUSAL = [401, 403, 408, 429];
+
+// Makes an error from an answer that is not a usable success.
+function createAnswerError(method, status, payload) {
+  // Other answers can come from the hosting platform or a firewall. They may contain
+  // HTML or internal details, so their text is never shown.
+  const isFromBackend = payload?.success === false;
+  const isSuccessStatus = status >= 200 && status < 300;
+
+  const isRefused =
+    isFromBackend && status >= 400 && status < 500 && !NOT_A_REFUSAL.includes(status);
+  // 504 means that a server in between stopped waiting for our backend.
+  const isUncertain = status === 504 || (isSuccessStatus && !isFromBackend);
+
+  let message = `Request failed (${status})`;
+  let details = [];
+
+  if (status === 401) {
+    message =
+      "You are not signed in, or your session has ended. Sign in again in another tab, then try again.";
+  } else if (status === 403) {
+    message = "You don't have permission to do this.";
+  } else if (isFromBackend && Array.isArray(payload.errors) && payload.errors.length > 0) {
+    // Validation errors: show the first one, it is the most useful to read.
+    message = payload.errors[0];
+    details = payload.errors;
+  } else if (isFromBackend && payload.message) {
+    message = payload.message;
+  } else if (isUncertain && method !== "GET") {
+    message = `The server's answer could not be read. ${MAY_BE_SAVED}`;
+  }
+
+  return new ApiError(message, status, details, { isRefused, isUncertain });
 }
 
 // ------------------------------------------------------
@@ -98,8 +155,14 @@ async function readPayload(response) {
   }
 }
 
+// One saved task, category or subtask.
+function isRecord(data) {
+  return typeof data?.id === "string";
+}
+
 // The one place where fetch() is called.
 // Every backend response looks like { success, data?, message?, errors? }.
+// options.isExpectedData checks "data", so an incomplete answer never counts as saved.
 async function request(path, options = {}) {
   if (Date.now() < cooldownEndsAt) {
     throw createRateLimitError();
@@ -134,8 +197,7 @@ async function request(path, options = {}) {
     if (controller.signal.aborted) {
       throw createTimeoutError(method);
     }
-    // Otherwise the server could not be reached, or the connection broke.
-    throw new ApiError("Can't reach the server. Check that the backend is running.", 0, []);
+    throw createConnectionError(method, response !== undefined);
   } finally {
     clearTimeout(timeoutId);
   }
@@ -145,19 +207,9 @@ async function request(path, options = {}) {
     throw createRateLimitError();
   }
 
-  if (!response.ok || payload === null || payload.success === false) {
-    let message = `Request failed (${response.status})`;
-    let details = [];
-
-    if (payload && Array.isArray(payload.errors) && payload.errors.length > 0) {
-      // Validation errors: show the first one, it is the most useful to read.
-      message = payload.errors[0];
-      details = payload.errors;
-    } else if (payload && payload.message) {
-      message = payload.message;
-    }
-
-    throw new ApiError(message, response.status, details);
+  const hasExpectedData = !options.isExpectedData || options.isExpectedData(payload?.data);
+  if (!response.ok || payload?.success !== true || !hasExpectedData) {
+    throw createAnswerError(method, response.status, payload);
   }
 
   return payload;
@@ -173,17 +225,25 @@ export async function fetchTasks(queryString) {
   if (queryString) {
     path = `/tasks?${queryString}`;
   }
-  const payload = await request(path);
+  const payload = await request(path, { isExpectedData: Array.isArray });
   return payload.data;
 }
 
 export async function createTask(taskData) {
-  const payload = await request("/tasks", { method: "POST", body: taskData });
+  const payload = await request("/tasks", {
+    method: "POST",
+    body: taskData,
+    isExpectedData: isRecord,
+  });
   return payload.data;
 }
 
 export async function updateTask(taskId, changes) {
-  const payload = await request(`/tasks/${taskId}`, { method: "PATCH", body: changes });
+  const payload = await request(`/tasks/${taskId}`, {
+    method: "PATCH",
+    body: changes,
+    isExpectedData: isRecord,
+  });
   return payload.data;
 }
 
@@ -196,17 +256,25 @@ export async function deleteTask(taskId) {
 // ------------------------------------------------------
 
 export async function fetchCategories() {
-  const payload = await request("/categories");
+  const payload = await request("/categories", { isExpectedData: Array.isArray });
   return payload.data;
 }
 
 export async function createCategory(categoryData) {
-  const payload = await request("/categories", { method: "POST", body: categoryData });
+  const payload = await request("/categories", {
+    method: "POST",
+    body: categoryData,
+    isExpectedData: isRecord,
+  });
   return payload.data;
 }
 
 export async function updateCategory(categoryId, changes) {
-  const payload = await request(`/categories/${categoryId}`, { method: "PATCH", body: changes });
+  const payload = await request(`/categories/${categoryId}`, {
+    method: "PATCH",
+    body: changes,
+    isExpectedData: isRecord,
+  });
   return payload.data;
 }
 
@@ -222,12 +290,17 @@ export async function createSubtask(taskId, title) {
   const payload = await request(`/tasks/${taskId}/subtasks`, {
     method: "POST",
     body: { title },
+    isExpectedData: isRecord,
   });
   return payload.data;
 }
 
 export async function updateSubtask(subtaskId, changes) {
-  const payload = await request(`/subtasks/${subtaskId}`, { method: "PATCH", body: changes });
+  const payload = await request(`/subtasks/${subtaskId}`, {
+    method: "PATCH",
+    body: changes,
+    isExpectedData: isRecord,
+  });
   return payload.data;
 }
 

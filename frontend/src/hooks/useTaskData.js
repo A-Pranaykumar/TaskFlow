@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "../api/api.js";
 import { applyTaskChanges } from "../utils/taskUtils.js";
+import { useLeaveWarning } from "./useLeaveWarning.js";
 
 // How long the "Saved" message stays visible.
 const SAVED_MESSAGE_TIME = 2500;
@@ -15,9 +16,10 @@ function sortCategories(categories) {
 // How saving a task works:
 // 1. The change is shown on screen immediately.
 // 2. It is also written down in "unsavedChanges" until the server confirms it.
-// 3. If the connection fails or we sent too many requests, it stays in
-//    "unsavedChanges" so it can be retried.
-// 4. If the server refuses it, the task goes back to its last confirmed version.
+// 3. If saving fails for any reason that is not a real refusal (no connection, too many
+//    requests, not signed in, an unreadable answer), it stays in "unsavedChanges",
+//    so the user can retry it.
+// 4. If our backend refuses it, the task goes back to its last confirmed version.
 export function useTaskData() {
   const [tasks, setTasks] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -34,17 +36,24 @@ export function useTaskData() {
   const [refusedMessage, setRefusedMessage] = useState("");
   // Why the last failed save has to wait, or "" when it failed for another reason.
   const [rateLimitMessage, setRateLimitMessage] = useState("");
+  // The same for "not signed in" (401) and "not allowed" (403).
+  const [accessMessage, setAccessMessage] = useState("");
   // How many changes were refused per task ID. Open text fields use it to reset themselves.
   const [refusalCounts, setRefusalCounts] = useState({});
 
   // Refs hold values that must be up to date immediately, without waiting for a render.
   const unsavedChangesRef = useRef({}); // { taskId: { title: "New title", ... } }
+  // { taskId: the object in unsavedChanges when saving last failed }. A newer edit makes
+  // a new object, so comparing the two shows if the user changed something since then.
+  const failedEditsRef = useRef({});
   const confirmedTasksRef = useRef({}); // { taskId: the task as the server last sent it }
   const categoriesRef = useRef([]); // always the same as the "categories" state
   const saveTimersRef = useRef({}); // { taskId: timer ID }
   const runningSavesRef = useRef({}); // { taskId: promise that ends when saving is done }
   const deletingTaskIdsRef = useRef([]); // tasks that are being deleted right now
   const subtaskQueueRef = useRef(Promise.resolve());
+  const deletedCategoryIdsRef = useRef([]); // categories that were deleted on this page
+  const categoryDeletionRef = useRef(Promise.resolve()); // ends when the last deletion is done
 
   // These notice when data changed on the server while we were loading (see trackWrite).
   const startedWritesRef = useRef(0); // how many writes were ever started
@@ -116,19 +125,7 @@ export function useTaskData() {
   const hasUnsavedWork = Object.values(saveStatuses).some((status) => {
     return status === "saving" || status === "error";
   });
-
-  useEffect(() => {
-    if (!hasUnsavedWork) {
-      return undefined;
-    }
-
-    function handleBeforeUnload(event) {
-      event.preventDefault();
-    }
-
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [hasUnsavedWork]);
+  useLeaveWarning(hasUnsavedWork);
 
   // ------------------------------------------------------
   // SMALL HELPERS
@@ -143,8 +140,8 @@ export function useTaskData() {
     try {
       return await sendRequest();
     } catch (error) {
-      // After a timeout the server may still have saved it. Load again to find out.
-      if (error.isTimeout) {
+      // The server may still have saved it, for example after a timeout. Load again to find out.
+      if (error.isUncertain) {
         isReloadNeededRef.current = true;
       }
       throw error;
@@ -231,12 +228,76 @@ export function useTaskData() {
     });
   }
 
+  // Removes one field from the waiting changes of a task, for example a category
+  // that no longer exists. All other fields keep waiting.
+  function forgetWaitingField(taskId, field) {
+    const waitingChanges = unsavedChangesRef.current[taskId] || {};
+    delete waitingChanges[field];
+
+    if (Object.keys(waitingChanges).length === 0) {
+      // Nothing is left to save.
+      window.clearTimeout(saveTimersRef.current[taskId]);
+      delete unsavedChangesRef.current[taskId];
+      if (runningSavesRef.current[taskId] === undefined) {
+        setSaveStatus(taskId, "");
+      }
+    }
+    showConfirmedTask(taskId);
+  }
+
+  // Goes back to an earlier title, after the user erased the title completely.
+  function restoreTitle(taskId, title, delay) {
+    const isConfirmed = confirmedTasksRef.current[taskId].title === title;
+    // The server may already have (or still get) a half-erased title. Then the
+    // earlier title must really be sent.
+    const mayBeDifferentOnServer =
+      runningSavesRef.current[taskId] !== undefined || failedEditsRef.current[taskId] !== undefined;
+
+    if (isConfirmed && !mayBeDifferentOnServer) {
+      forgetWaitingField(taskId, "title");
+    } else {
+      saveTaskChanges(taskId, { title }, delay);
+    }
+  }
+
+  function isMissingCategory(categoryId) {
+    return Boolean(categoryId) && !categoriesRef.current.some(({ id }) => id === categoryId);
+  }
+
+  // The backend refuses a whole request when its category does not exist.
+  // If that is the reason, the other fields wait to be sent without the category.
+  async function keepEditWithoutDeletedCategory(taskId, changes) {
+    // The category may be on its way out right now. Wait until we know.
+    await categoryDeletionRef.current;
+    if (!isMissingCategory(changes.categoryId)) {
+      return false;
+    }
+
+    const remainingChanges = { ...changes };
+    delete remainingChanges.categoryId;
+    // Newer edits win over older ones.
+    unsavedChangesRef.current[taskId] = {
+      ...remainingChanges,
+      ...unsavedChangesRef.current[taskId],
+    };
+    if (Object.keys(unsavedChangesRef.current[taskId]).length === 0) {
+      delete unsavedChangesRef.current[taskId];
+    }
+    showConfirmedTask(taskId);
+    return true;
+  }
+
   function isDeleting(taskId) {
     return deletingTaskIdsRef.current.includes(taskId);
   }
 
   // Starts saving the waiting changes of one task, unless that is already happening.
   function sendUnsavedChanges(taskId) {
+    // The category can be gone when the list was loaded again.
+    if (isMissingCategory(unsavedChangesRef.current[taskId]?.categoryId)) {
+      forgetWaitingField(taskId, "categoryId");
+    }
+
     const isAlreadySending = runningSavesRef.current[taskId] !== undefined;
     if (isAlreadySending || isDeleting(taskId) || !unsavedChangesRef.current[taskId]) {
       return;
@@ -257,25 +318,35 @@ export function useTaskData() {
       delete unsavedChangesRef.current[taskId];
 
       try {
-        confirmedTasksRef.current[taskId] = await trackWrite(() => {
-          return api.updateTask(taskId, changes);
-        });
+        const savedTask = await trackWrite(() => api.updateTask(taskId, changes));
+        // This answer can be older than the deletion of its category.
+        if (deletedCategoryIdsRef.current.includes(savedTask.categoryId)) {
+          savedTask.categoryId = null;
+          savedTask.category = null;
+        }
+        confirmedTasksRef.current[taskId] = savedTask;
+        delete failedEditsRef.current[taskId];
         showConfirmedTask(taskId);
         // An earlier edit may have been refused, but the newest one is saved.
         result = "saved";
       } catch (error) {
-        const isRateLimited = error.status === 429;
-        const isTemporary = isRateLimited || error.status === 0 || error.status >= 500;
-
-        if (isTemporary) {
-          setRateLimitMessage(isRateLimited ? error.message : "");
+        if (!error.isRefused) {
+          const isAccessProblem = error.status === 401 || error.status === 403;
+          setRateLimitMessage(error.status === 429 ? error.message : "");
+          setAccessMessage(isAccessProblem ? error.message : "");
           // Keep the edit so the user can retry. Newer edits win over older ones.
           unsavedChangesRef.current[taskId] = {
             ...changes,
             ...unsavedChangesRef.current[taskId],
           };
+          failedEditsRef.current[taskId] = unsavedChangesRef.current[taskId];
           result = "error";
           break;
+        }
+
+        if (await keepEditWithoutDeletedCategory(taskId, changes)) {
+          result = "";
+          continue;
         }
 
         // The server said no (for example: the task was deleted in another tab).
@@ -294,7 +365,7 @@ export function useTaskData() {
 
     delete runningSavesRef.current[taskId];
 
-    if (result === "saved" && unsavedChangesRef.current[taskId]) {
+    if (result !== "error" && unsavedChangesRef.current[taskId]) {
       // Deleting interrupted us. deleteTask() decides what happens to these edits.
       return;
     }
@@ -334,7 +405,8 @@ export function useTaskData() {
       await trackWrite(() => api.deleteTask(taskId));
     } catch (error) {
       // 404 means the task is already gone, which is exactly what the user wants.
-      if (error.status !== 404) {
+      // It must come from our backend: the hosting platform has 404 pages as well.
+      if (!error.isRefused || error.status !== 404) {
         deleteError = error;
       }
     }
@@ -342,12 +414,16 @@ export function useTaskData() {
 
     if (deleteError) {
       // The task still exists, so its waiting edits must be saved after all.
-      sendUnsavedChanges(taskId);
+      // Edits that already failed wait for "Retry", so we never repeat them by ourselves.
+      if (unsavedChangesRef.current[taskId] !== failedEditsRef.current[taskId]) {
+        sendUnsavedChanges(taskId);
+      }
       throw deleteError;
     }
 
     window.clearTimeout(saveTimersRef.current[taskId]);
     delete unsavedChangesRef.current[taskId];
+    delete failedEditsRef.current[taskId];
     delete confirmedTasksRef.current[taskId];
     setSaveStatus(taskId, "");
     setTasks((currentTasks) => currentTasks.filter((task) => task.id !== taskId));
@@ -426,12 +502,27 @@ export function useTaskData() {
     updateTasksInCategory(categoryId, { category: savedCategory });
   }
 
-  async function deleteCategory(categoryId) {
+  function deleteCategory(categoryId) {
+    const deletion = deleteCategoryEverywhere(categoryId);
+    // Saves that are refused in the meantime wait for this (see keepEditWithoutDeletedCategory).
+    categoryDeletionRef.current = deletion.catch(() => {});
+    return deletion;
+  }
+
+  async function deleteCategoryEverywhere(categoryId) {
     await trackWrite(() => api.deleteCategory(categoryId));
 
+    deletedCategoryIdsRef.current.push(categoryId);
     changeCategories(categoriesRef.current.filter((category) => category.id !== categoryId));
     // The backend keeps the tasks and only removes their category.
     updateTasksInCategory(categoryId, { categoryId: null, category: null });
+
+    // Edits that are still waiting must not send the deleted category either.
+    for (const taskId of Object.keys(unsavedChangesRef.current)) {
+      if (unsavedChangesRef.current[taskId].categoryId === categoryId) {
+        forgetWaitingField(taskId, "categoryId");
+      }
+    }
   }
 
   return {
@@ -445,7 +536,9 @@ export function useTaskData() {
     clearRefusedMessage: () => setRefusedMessage(""),
     refusalCounts,
     rateLimitMessage,
+    accessMessage,
     saveTaskChanges,
+    restoreTitle,
     retryFailedSaves,
     createTask,
     deleteTask,

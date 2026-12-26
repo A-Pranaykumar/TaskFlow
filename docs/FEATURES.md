@@ -77,7 +77,9 @@ date shows "Please check the date."
 - Add task is disabled until the tasks are loaded.
 
 **Errors:** the window keeps the text. The page also shows `"Call mum" was not added.` with **Edit again** and
-**Discard**, so nothing is lost when the window is closed. Reloading the page does lose it.
+**Discard**. The draft stays until the task is added or you press **Discard**, also when you open it again and close the window.
+If the answer never arrived or could not be read, the message says that the task may already be in your list. Check the list before you
+submit again. Reloading the page loses the draft, so the browser warns you first.
 
 **Source:** [AddTaskDialog.jsx](../frontend/src/components/AddTaskDialog.jsx), [App.jsx](../frontend/src/App.jsx)
 
@@ -91,6 +93,10 @@ date shows "Please check the date."
 | `Buy milk today` | Buy milk | Today |
 | `Call mum at 17:30` | Call mum | Today, 5:30 PM |
 | `Read USA Today` | Read USA Today | None |
+| `Read today's news` | Read today's news | None |
+| `Today-based analysis` | Today-based analysis | None |
+| `Meeting from 5pm to 6pm` | Meeting from 5pm to 6pm | None |
+| `Meeting tomorrow 5pm to 6pm` | Meeting 5pm to 6pm | Tomorrow |
 | `Buy 5 apples` | Buy 5 apples | None |
 
 **Behavior**
@@ -106,8 +112,8 @@ date shows "Please check the date."
 - `Today` with a capital T after another capitalised word counts as part of a name. This protects "USA Today", but also means
   that "Call Mum Today" gets no date.
 - Small linking words stay: `Finish report by tomorrow` becomes "Finish report by".
-- `Read today's news` becomes "Read 's news", because the word "today" is found inside "today's". Remove the date to
-  keep the text.
+- When the text is unclear, it stays in the name and nothing is recognised. This applies to words that are part of a longer
+  expression (`today's`, `same-today`), to time ranges, to several times, and to "today" and "tomorrow" together.
 - `Meet at 3:30` means 03:30 at night. Type `3:30pm` for the afternoon.
 - `Call mum 9am`, typed at noon, is due today at 9:00 and is therefore immediately overdue. The window shows "→ Overdue" before
   you save.
@@ -157,7 +163,8 @@ Consequences:
 
 **Edge cases**
 
-- An empty name shows "A task needs a name." and is not saved. The old name returns when you leave the field.
+- An empty name shows "A task needs a name." and is not saved. The old name returns when you leave the field,
+  also when you erased it letter by letter. A half-erased name that was already saved is replaced by the full one.
 - Line breaks in pasted names become spaces.
 - Closing the details during the 600 ms does not lose the edit.
 
@@ -251,7 +258,7 @@ current one.
 - A new category is immediately used for the open task.
 - There are ten ready-made colors and a free color picker.
 - Renaming a category changes it on all its tasks.
-- Deleting a category asks first. Its tasks stay, without a category.
+- Deleting a category asks first. Its tasks stay, without a category. Other edits that are still waiting for these tasks are kept.
 
 **Validation:** enter 1 to 50 characters. The app checks for duplicate names ignoring case.
 
@@ -385,10 +392,10 @@ top.
 | --- | --- |
 | Saving… | An edit is waiting or on its way |
 | Saved | The server confirmed it. Disappears after 2.5 seconds. |
-| Not saved, with Retry | A temporary problem. The edit is kept. |
+| Not saved, with Retry | The edit could not be saved yet. It is kept. |
 | Not saved, without Retry | The server refused the edit, so it was undone |
 
-The browser warns before you close the tab while an edit is not saved. This does not cover a new task that could not be added.
+The browser warns before you close the tab while an edit is not saved, or while a new task that could not be added is still on the page.
 
 **Source:** [SaveIndicator.jsx](../frontend/src/components/SaveIndicator.jsx),
 [useTaskData.js](../frontend/src/hooks/useTaskData.js)
@@ -403,7 +410,8 @@ Edits to a task and ticks on a subtask appear immediately, before the server ans
 | Situation | What you see | Your edit |
 | --- | --- | --- |
 | No connection or server error | "Some changes aren't saved yet." with Retry | Kept |
-| No answer within 15 seconds | The same message | Kept. The change may already be saved, so the list is loaded again. |
+| No answer within 15 seconds, or an unreadable answer | The same message | Kept. The change may already be saved, so the list is loaded again. |
+| Not signed in (401) or not allowed (403) | The same message with the reason | Kept. It is only sent again when you press Retry or edit the task. |
 | The server refuses the edit | "A change couldn't be saved." with the reason | Undone |
 | A part of the page crashes | "Something went wrong" with a reload button | Saved tasks are safe |
 
@@ -416,7 +424,8 @@ TaskFlow can refresh the list after a timeout. Before submitting a new task agai
 After HTTP 429 the app asks you to wait. It pauses new API requests from the current tab.
 
 - **Existing task edit** — After the wait, press **Retry** or edit the same task. The app combines pending changes.
-- **New task** — Use **Edit again** to recover the title and date, then submit once. **Discard** removes the draft.
+- **New task** — Use **Edit again** to recover the title and date, then submit once. **Discard** removes the draft, and closing
+  the window keeps it.
 - **Subtask tick** — If the tick was undone, tick it again after the wait.
 
 Keep the tab open. Reloading clears unsaved input, including failed creations.

@@ -33,6 +33,9 @@ import "./TaskDetails.css";
 // Wait until the user stops typing for this long before saving (in milliseconds).
 const TYPING_DELAY = 600;
 
+// The user has not changed the title since entering the field.
+const NO_TITLE_EDIT = { time: 0, wasErasing: false };
+
 function getSavedDate(task) {
   return task.dueDate ? getDateKey(new Date(task.dueDate)) : "";
 }
@@ -55,6 +58,7 @@ function TaskDetails({
   errorMessage,
   refusalCount = 0,
   onSave,
+  onRestoreTitle,
   onToggleComplete,
   onDelete,
   onCreateCategory,
@@ -67,6 +71,9 @@ function TaskDetails({
   const [timeDraft, setTimeDraft] = useState(() => getSavedTime(task));
   const [seenRefusalCount, setSeenRefusalCount] = useState(refusalCount);
   const titleRef = useRef(null);
+  // The last complete title. It returns when the user erases everything.
+  const restoreTitleRef = useRef(task.title);
+  const lastTitleEditRef = useRef(NO_TITLE_EDIT);
 
   // The server refused a change, so the task went back to its last saved version.
   // Show that version in the fields too. Newer edits are already part of "task".
@@ -88,13 +95,32 @@ function TaskDetails({
     textarea.style.height = `${textarea.scrollHeight}px`;
   }, [titleDraft]);
 
+  // While erasing "Buy milk", the titles "Buy mil" and "B" are only steps in between.
+  // A title is complete when the user stopped there, and did not reach it by erasing.
+  function rememberCompleteTitle(newTitle, inputType = "") {
+    const lastEdit = lastTitleEditRef.current;
+    const hasPaused = Date.now() - lastEdit.time >= TYPING_DELAY;
+    if (!isTitleEmpty && hasPaused && !lastEdit.wasErasing) {
+      restoreTitleRef.current = titleDraft.trim();
+    }
+
+    lastTitleEditRef.current = {
+      time: Date.now(),
+      wasErasing: titleDraft.startsWith(newTitle) || inputType.startsWith("delete"),
+    };
+  }
+
   function handleTitleChange(event) {
     // A title is always one line, even when text with line breaks is pasted.
     const newTitle = event.target.value.replace(/\s*\n\s*/g, " ");
+    rememberCompleteTitle(newTitle, event.nativeEvent.inputType);
     setTitleDraft(newTitle);
 
     if (newTitle.trim() !== "") {
       onSave({ title: newTitle.trim() }, TYPING_DELAY);
+    } else if (task.title !== restoreTitleRef.current) {
+      // A half-erased title is waiting to be saved, or was saved already. Undo that.
+      onRestoreTitle(restoreTitleRef.current, TYPING_DELAY);
     }
   }
 
@@ -105,10 +131,11 @@ function TaskDetails({
   }
 
   function handleTitleBlur() {
-    // A task can't exist without a title, so put the last saved one back.
+    // A task can't exist without a title, so put the last complete one back.
     if (isTitleEmpty) {
-      setTitleDraft(task.title);
+      setTitleDraft(restoreTitleRef.current);
     }
+    lastTitleEditRef.current = NO_TITLE_EDIT;
   }
 
   function handleDescriptionChange(event) {

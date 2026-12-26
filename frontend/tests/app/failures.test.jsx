@@ -1,7 +1,7 @@
 // What happens when the backend can't be reached or refuses a change.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
-import { apiError, failToConnect, getRequestBodies, tooManyRequests } from "../helpers/mockApi.js";
+import { apiError, failToConnect, getRequestBodies, strangeAnswer, tooManyRequests } from "../helpers/mockApi.js";
 import { queryTaskGroup, renderApp } from "../helpers/renderApp.js";
 import { makeCategory, makeSubtask, makeTask } from "../helpers/testData.js";
 
@@ -107,6 +107,29 @@ test("a refused name is also replaced in the open details, even when loading fai
   );
   expect(within(details).getByLabelText("Task name")).toHaveValue("Buy milk");
   expect(within(queryTaskGroup("Today")).getByText("Buy milk")).toBeInTheDocument();
+});
+
+test.each([
+  [401, "Sign in again"],
+  [403, "You don't have permission"],
+])("after status %i the text stays in the open details, with the reason", async (status, reason) => {
+  const saveAnswers = [() => strangeAnswer(status), (body) => ({ ...milk, ...body })];
+  const { user } = await renderApp({
+    tasks: [milk],
+    answers: { [SAVE_TASK]: (body) => saveAnswers.shift()(body) },
+  });
+
+  await user.click(screen.getByText("Buy milk"));
+  const details = screen.getByRole("dialog", { name: "Task details" });
+  await user.type(within(details).getByLabelText("Description"), "Two bottles");
+
+  expect(await within(details).findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent(reason);
+  expect(within(details).getByLabelText("Description")).toHaveValue("Two bottles");
+  expect(getRequestBodies(SAVE_TASK)).toHaveLength(1);
+
+  await user.click(within(details).getByRole("button", { name: "Retry" }));
+  expect(await within(details).findByText("Saved")).toBeInTheDocument();
+  expect(within(details).queryByRole("alert")).not.toBeInTheDocument();
 });
 
 describe("a slow answer does not close a window that was opened later", () => {

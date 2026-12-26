@@ -132,6 +132,30 @@ describe("the due date", () => {
     expect(onCreate).toHaveBeenCalledWith({ title: "Read USA Today", dueDate: null });
   });
 
+  test.each(["Read today's news", "Today-based analysis", "Meeting from 5pm to 6pm", "Meeting 5pm-6pm"])(
+    '"%s" keeps its full name and gets no date',
+    async (text) => {
+      const { user, onCreate } = renderDialog();
+
+      await user.keyboard(text);
+      expect(screen.queryByRole("button", { name: /Remove the due date/ })).not.toBeInTheDocument();
+      await user.keyboard("{Enter}");
+
+      expect(onCreate).toHaveBeenCalledWith({ title: text, dueDate: null });
+    }
+  );
+
+  test("a time range keeps its text, while the day is still found", async () => {
+    const { user, onCreate } = renderDialog();
+
+    await user.keyboard("Meeting tomorrow 5pm to 6pm{Enter}");
+
+    expect(onCreate).toHaveBeenCalledWith({
+      title: "Meeting 5pm to 6pm",
+      dueDate: END_OF_TOMORROW,
+    });
+  });
+
   test("Today and Tomorrow work like switches", async () => {
     const { user, onCreate } = renderDialog();
     await user.keyboard("Buy milk");

@@ -55,6 +55,12 @@ export function mockApi(answers) {
     if (data?.isRateLimited) {
       return createRateLimitResponse(data);
     }
+    if (data?.isStrange) {
+      return {
+        ...createResponse(data.status),
+        json: async () => JSON.parse(data.bodyText),
+      };
+    }
     if (data?.isError) {
       return createResponse(data.status, data.payload);
     }
@@ -66,6 +72,12 @@ export function mockApi(answers) {
 // An answer in which the backend refuses the request.
 export function apiError(status, message, errors) {
   return { isError: true, status, payload: { success: false, message, errors } };
+}
+
+// An answer that did not come from our backend, or that is damaged.
+// bodyText is what the browser receives, for example a login page (HTML) or broken JSON.
+export function strangeAnswer(status, bodyText = "<!doctype html><h1>Secret details</h1>") {
+  return { isStrange: true, status, bodyText };
 }
 
 // An answer of a firewall that received too many requests.

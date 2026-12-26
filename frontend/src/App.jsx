@@ -4,6 +4,7 @@ import { MotionConfig } from "motion/react";
 
 import { useTaskData } from "./hooks/useTaskData.js";
 import { useTheme } from "./hooks/useTheme.js";
+import { useLeaveWarning } from "./hooks/useLeaveWarning.js";
 import { STORAGE_KEYS, readStorage, readStoredObject, writeStorage } from "./utils/storage.js";
 import { addDaysToKey, getDateKey } from "./utils/dateUtils.js";
 import { getGroupLabel, getTaskGroupId, groupTasks } from "./utils/taskGroups.js";
@@ -43,6 +44,18 @@ function getSavedSortOption() {
   return isValid ? savedValue : "dueTime";
 }
 
+// The message for a new task that could not be added.
+function getFailedTaskMessage(failedTask, tasks) {
+  if (!failedTask.isUncertain) {
+    return `"${failedTask.title}" was not added.`;
+  }
+  // We never got a clear answer, so the server may have added it.
+  const isInList = tasks.some((task) => task.title === failedTask.title);
+  return isInList
+    ? `"${failedTask.title}" may already be in your list.`
+    : `"${failedTask.title}" may not have been added.`;
+}
+
 function App() {
   // ======================================================
   // STATE
@@ -74,9 +87,12 @@ function App() {
   // openCount goes up each time a window opens. It is used as the window's key,
   // so React always starts with a new, empty form.
   const [addTaskDialog, setAddTaskDialog] = useState({ isOpen: false, openCount: 0, draft: null });
-  // New tasks that could not be added: [{ id, title, dueDate, errorMessage }].
+  // New tasks that could not be added:
+  // [{ id, title, dueDate, errorMessage, isUncertain, isSending }].
   // They stay on the page until the user adds or discards them.
   const [failedTasks, setFailedTasks] = useState([]);
+  // They are not stored anywhere else, so leaving the page would lose them.
+  useLeaveWarning(failedTasks.length > 0);
   const [categoryDialog, setCategoryDialog] = useState({
     isOpen: false,
     category: null,
@@ -112,17 +128,19 @@ function App() {
   }
 
   const selectedTask = tasks.find((task) => task.id === selectedTaskId) || null;
+  const visibleFailedTasks = failedTasks.filter((task) => !task.isSending);
   const hasFailedSaves = Object.values(data.saveStatuses).includes("error");
 
   // Explains why edits are not saved yet.
   let unsavedDetail = "Check your connection. Your edits are kept on this page.";
-  if (data.rateLimitMessage) {
-    unsavedDetail = `${data.rateLimitMessage} Your edits are kept on this page.`;
+  const waitReason = data.rateLimitMessage || data.accessMessage;
+  if (waitReason) {
+    unsavedDetail = `${waitReason} Your edits are kept on this page.`;
   }
 
   // The message inside the task details, which cover the page.
   let detailsMessage = data.refusedMessage;
-  if (!detailsMessage && data.rateLimitMessage && data.saveStatuses[selectedTaskId] === "error") {
+  if (!detailsMessage && waitReason && data.saveStatuses[selectedTaskId] === "error") {
     detailsMessage = unsavedDetail;
   }
 
@@ -274,12 +292,6 @@ function App() {
     setFailedTasks((current) => current.filter((task) => task.id !== id));
   }
 
-  // Opens the window again with everything the user entered.
-  function handleEditFailedTask(failedTask) {
-    removeFailedTask(failedTask.id);
-    openAddTaskDialog(failedTask);
-  }
-
   function closeAddTask() {
     setAddTaskDialog((current) => ({ ...current, isOpen: false }));
   }
@@ -301,19 +313,39 @@ function App() {
       taskData.dueDate = dueDate;
     }
 
-    // Each opened window can have one failed task. Trying again replaces it.
-    const failedTaskId = addTaskDialog.openCount;
-    removeFailedTask(failedTaskId);
+    // Each opened window can have one failed task. "Edit again" continues with the same one,
+    // so trying again never makes a second entry.
+    const { draft, openCount } = addTaskDialog;
+    const failedTaskId = draft ? draft.id : openCount;
+    // Hide it while we wait, so it can't be sent twice. It is only removed after a success.
+    setFailedTasks((current) =>
+      current.map((task) => (task.id === failedTaskId ? { ...task, isSending: true } : task))
+    );
 
     let newTask;
     try {
       newTask = await data.createTask(taskData);
     } catch (error) {
       // Also keep it on the page, in case the user closes the window.
-      const failedTask = { id: failedTaskId, title, dueDate, errorMessage: error.message };
-      setFailedTasks((current) => [...current, failedTask]);
+      setFailedTasks((current) => {
+        const earlierAttempt = current.find((task) => task.id === failedTaskId);
+        const failedTask = {
+          id: failedTaskId,
+          title,
+          dueDate,
+          errorMessage: error.message,
+          // An earlier attempt may have worked, even when this one surely failed.
+          isUncertain: error.isUncertain || earlierAttempt?.isUncertain === true,
+          isSending: false,
+        };
+        if (!earlierAttempt) {
+          return [...current, failedTask];
+        }
+        return current.map((task) => (task.id === failedTaskId ? failedTask : task));
+      });
       throw error;
     }
+    removeFailedTask(failedTaskId);
 
     const groupId = getTaskGroupId(newTask, new Date());
     expandGroup(groupId);
@@ -531,14 +563,14 @@ function App() {
                     actions={[{ label: "Retry", onClick: data.retryFailedSaves }]}
                   />
                 )}
-                {failedTasks.map((task) => (
+                {visibleFailedTasks.map((task) => (
                   <Notice
                     key={task.id}
                     type="error"
-                    message={`"${task.title}" was not added.`}
+                    message={getFailedTaskMessage(task, tasks)}
                     detail={task.errorMessage}
                     actions={[
-                      { label: "Edit again", onClick: () => handleEditFailedTask(task) },
+                      { label: "Edit again", onClick: () => openAddTaskDialog(task) },
                       { label: "Discard", onClick: () => removeFailedTask(task.id) },
                     ]}
                   />
@@ -617,6 +649,7 @@ function App() {
             errorMessage={detailsMessage}
             refusalCount={data.refusalCounts[selectedTask.id]}
             onSave={(changes, delay) => data.saveTaskChanges(selectedTask.id, changes, delay)}
+            onRestoreTitle={(title, delay) => data.restoreTitle(selectedTask.id, title, delay)}
             onToggleComplete={handleToggleFromDetails}
             onDelete={() => requestDeleteTask(selectedTask)}
             onCreateCategory={() => openCategoryDialog(null)}

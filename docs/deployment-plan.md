@@ -110,8 +110,8 @@ Vercel can run several copies of the backend at once.
 Vercel counts per region, so the limit is not exact.
 
 The frontend handles 429 answers: it keeps the user's input, waits, and offers a manual retry.
-**Use only the 429 action.** Deny and Challenge send other answers, which the frontend treats as a
-final refusal, so an edit would be undone.
+**Use only the 429 action.** Deny and Challenge send other answers. The frontend then keeps the
+edit as well, but it can't tell the user how long to wait.
 
 ## Part 3: Database
 

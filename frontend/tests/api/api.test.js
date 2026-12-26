@@ -5,6 +5,7 @@ import {
   failToConnect,
   mockApi,
   neverAnswer,
+  strangeAnswer,
   tooManyRequests,
 } from "../helpers/mockApi.js";
 
@@ -23,7 +24,9 @@ describe("every function sends the right request and returns the data", () => {
     ["createSubtask", ["t1", "Step"], "POST", "/tasks/t1/subtasks", { title: "Step" }],
     ["updateSubtask", ["s1", { isCompleted: true }], "PATCH", "/subtasks/s1", { isCompleted: true }],
   ])("%s(%j)", async (functionName, args, method, path, body) => {
-    const answer = { id: "answer" };
+    // Lists arrive as an array, single records as an object.
+    const isList = functionName === "fetchTasks" || functionName === "fetchCategories";
+    const answer = isList ? [{ id: "answer" }] : { id: "answer" };
     mockApi({ [`${method} ${path}`]: answer });
 
     const result = await api[functionName](...args);
@@ -235,5 +238,101 @@ describe("errors", () => {
       status,
       message: `Request failed (${status})`,
     });
+  });
+});
+
+describe("did our backend really refuse the change?", () => {
+  function saveTitle() {
+    return api.updateTask("t1", { title: "A" });
+  }
+
+  test.each([
+    [400, "Validation failed"],
+    [404, "Task not found"],
+    [409, "Name already exists"],
+    [413, "Request body is too large"],
+  ])("yes: %i in the format of our backend", async (status, message) => {
+    mockApi({ "PATCH /tasks/t1": () => apiError(status, message) });
+
+    await expect(saveTitle()).rejects.toMatchObject({ status, message, isRefused: true });
+  });
+
+  test.each([
+    ["no connection", failToConnect],
+    ["401 from our backend", () => apiError(401, "Token expired")],
+    ["403 from our backend", () => apiError(403, "Not your task")],
+    ["408", () => apiError(408, "Request timeout")],
+    ["429", () => tooManyRequests("30")],
+    ["500", () => apiError(500, "Something went wrong on the server")],
+    ["503", () => apiError(503, "Unavailable")],
+    ["200 with success: false", () => apiError(200, "Something is wrong")],
+    ["200 with HTML", () => strangeAnswer(200)],
+    ["200 with broken JSON", () => strangeAnswer(200, '{"success":true,"data":{"id":')],
+    ["200 with nothing", () => strangeAnswer(200, "")],
+    ["200 without data", () => strangeAnswer(200, '{"success":true}')],
+    ["200 with data that is no task", () => strangeAnswer(200, '{"success":true,"data":"ok"}')],
+    ["200 with a list instead of a task", () => strangeAnswer(200, '{"success":true,"data":[]}')],
+    ["200 with foreign JSON", () => strangeAnswer(200, '{"hello":"world"}')],
+    ["400 with HTML", () => strangeAnswer(400)],
+    ["403 with HTML", () => strangeAnswer(403)],
+    ["404 with HTML", () => strangeAnswer(404)],
+    ["404 with foreign JSON", () => strangeAnswer(404, '{"message":"NOT_FOUND host-1"}')],
+    ["502 with HTML", () => strangeAnswer(502)],
+  ])("no: %s", async (description, answer) => {
+    mockApi({ "PATCH /tasks/t1": answer });
+
+    const error = await saveTitle().catch((saveError) => saveError);
+
+    expect(error).toMatchObject({ name: "ApiError", isRefused: false });
+    // Never show text that did not come from our backend, and never send it again by itself.
+    expect(error.message).not.toMatch(/<|Secret|Unexpected|host-1|Token/);
+    expect(window.fetch).toHaveBeenCalledOnce();
+  });
+
+  test("not signed in and not allowed have different explanations", async () => {
+    mockApi({ "PATCH /tasks/t1": () => strangeAnswer(401), "GET /tasks": () => strangeAnswer(403) });
+
+    await expect(saveTitle()).rejects.toThrow("Sign in again");
+    await expect(api.fetchTasks("")).rejects.toThrow("You don't have permission");
+  });
+
+  test.each([
+    ["200 with HTML", () => strangeAnswer(200), true],
+    ["201 without data", () => strangeAnswer(201, '{"success":true}'), true],
+    ["504", () => strangeAnswer(504), true],
+    ["400", () => apiError(400, "Validation failed"), false],
+    ["403", () => strangeAnswer(403), false],
+    ["500", () => apiError(500, "Something went wrong on the server"), false],
+  ])("a change may have been saved after %s", async (description, answer, isUncertain) => {
+    mockApi({ "POST /tasks": answer });
+
+    const error = await api.createTask({ title: "A" }).catch((createError) => createError);
+
+    expect(error.isUncertain).toBe(isUncertain);
+    expect(error.message.includes("may still have been saved")).toBe(isUncertain);
+    expect(window.fetch).toHaveBeenCalledOnce();
+  });
+
+  test("a connection that breaks during the answer may still have saved the change", async () => {
+    window.fetch.mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => {
+        throw new TypeError("network error");
+      },
+    });
+
+    const error = await api.createTask({ title: "A" }).catch((createError) => createError);
+
+    expect(error).toMatchObject({ status: 0, isRefused: false, isUncertain: true });
+    expect(error.message).toContain("may still have been saved");
+    expect(window.fetch).toHaveBeenCalledOnce();
+  });
+
+  test("a list that is not a list is not accepted", async () => {
+    mockApi({ "GET /tasks": { id: "x" }, "GET /categories": "x" });
+
+    await expect(api.fetchTasks("")).rejects.toMatchObject({ name: "ApiError" });
+    await expect(api.fetchCategories()).rejects.toMatchObject({ name: "ApiError" });
   });
 });

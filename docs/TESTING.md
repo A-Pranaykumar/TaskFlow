@@ -320,7 +320,8 @@ Use test data only. Never test with the production database.
 
 - [ ] With a simulated 429, edit an existing task and check that Retry sends no request before the wait ends.
 - [ ] Edit the same task again. After the wait, retry and verify that the latest values survive a reload.
-- [ ] For a failed creation, check that **Edit again** restores the title and date without creating a duplicate.
+- [ ] For a failed creation, check that **Edit again** restores the title and date without creating a duplicate, and that
+  closing the window again keeps the draft.
 - [ ] Record simulated results separately from checks against a firewall configured to enforce 429.
 
 **Mobile**

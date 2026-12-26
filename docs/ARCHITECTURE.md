@@ -106,6 +106,7 @@ A hook is a function that gives a component state or behavior.
 | [useTheme](../frontend/src/hooks/useTheme.js) | Light, dark or system theme |
 | [useMediaQuery](../frontend/src/hooks/useMediaQuery.js) | Tells a component whether a screen condition matches |
 | [useIsMounted](../frontend/src/hooks/useIsMounted.js) | Tells code that waited for the server whether its form is still open |
+| [useLeaveWarning](../frontend/src/hooks/useLeaveWarning.js) | Lets the browser warn before the page is closed while something is not saved |
 
 ### State management
 
@@ -278,6 +279,8 @@ An **optimistic update** shows a change before the server confirms it.
 | `tasks` | Tasks as shown on screen | Rendering |
 | `confirmedTasksRef` | Last version confirmed by the server | Return point for refused edits |
 | `unsavedChangesRef` | Changed fields per task | Keep pending edits in this tab |
+| `failedEditsRef` | The pending edit per task that failed last | Never repeat a failed edit without a new edit or Retry |
+| `deletedCategoryIdsRef`, `categoryDeletionRef` | Deleted categories and the running deletion | Remove a deleted category from edits and late answers |
 | `saveTimersRef` | One timer per task | Debouncing |
 | `runningSavesRef` | One running save per task | Keep requests in order |
 | `deletingTaskIdsRef` | Tasks that are being deleted | Stop pointless saves |
@@ -345,15 +348,14 @@ sequenceDiagram
     User->>Hook: Changes the title
     Hook-->>User: New title visible
     Hook->>Server: PATCH title
-    alt Temporary problem: no connection, timeout, 429 or 5xx
-        Note over Hook,Server: Transport error, timeout or retryable HTTP response
+    alt Not a real refusal: no connection, timeout, 401, 403, 429, 5xx or an unreadable answer
         Hook->>Hook: Keep the edit in unsavedChangesRef
         Hook-->>User: "Not saved" with a Retry button
         User->>Hook: Presses Retry after any required wait
         Hook->>Server: PATCH with the kept edit
         Server-->>Hook: 200, saved task
         Hook-->>User: "Saved"
-    else Refused: other errors, such as 400 or 404
+    else Refused by the backend, such as 400 or 404
         Server-->>Hook: Error message
         Hook->>Hook: Go back to the confirmed version
         Hook-->>User: Old value and the reason
@@ -361,34 +363,44 @@ sequenceDiagram
     end
 ```
 
-**In simple English:** the hook asks one question: could it work later? If yes, it keeps the edit and offers Retry. If the
-server said no, trying again is pointless, so it goes back to the last saved version and explains why.
+**In simple English:** the hook asks one question: did our own backend understand the edit and say no? Only then is trying
+again pointless, so it goes back to the last saved version and explains why. In every other case it keeps the edit and offers Retry.
+`api.js` answers this question with `error.isRefused`.
 
 | Result | Treated as | What happens |
 | --- | --- | --- |
 | No connection (status 0) | Temporary | Keep, offer Retry |
 | No answer within 15 seconds | Temporary | Keep, offer Retry, load the list again |
 | 429 | Temporary | Keep, offer Retry, explain the waiting time |
-| 500 or higher | Temporary | Keep, offer Retry |
-| Everything else | Refused | Roll back, explain, load the list again |
+| 408, 500 or higher | Temporary | Keep, offer Retry |
+| 401 | Not signed in | Keep, offer Retry, ask the user to sign in |
+| 403 | Not allowed | Keep, offer Retry, explain. Never sent again automatically. |
+| Success status, but HTML, broken JSON or missing data | Uncertain | Keep, offer Retry, load the list again |
+| Another 4xx without the JSON format of the backend | Unknown | Keep, offer Retry |
+| Another 4xx with `success: false` from the backend | Refused | Roll back, explain, load the list again |
 
 Further details:
 
 - **Retry is always manual.** A new edit to the same task also sends the kept edit.
 - **Newer edits win.** If the same field changed twice, the newest value is kept.
 - **Rollback is partial.** Only the refused edit is undone. Newer edits that are still waiting stay on screen.
-- **Timeouts are uncertain.** The server may have saved the change. That is why the list is loaded again.
-- **Closing the tab.** The browser warns while an *edit* is not saved. This warning does not cover a new task that could
-  not be added.
+- **Timeouts and unreadable answers are uncertain.** The server may have saved the change. That is why the list is loaded again.
+- **Foreign text is never shown.** Only messages in the JSON format of the backend reach the user. HTML pages do not.
+- **Deleted categories.** The backend refuses a whole request when its category is missing. So a deleted category is removed from
+  waiting edits. If a save was already on its way, its other fields are sent once more without the category.
+- **Erased titles.** `TaskDetails` remembers the last complete title. When the user erases everything, `restoreTitle()` drops the
+  half-erased title, or sends the complete one if the server may already have the half-erased one.
+- **Closing the tab.** The browser warns while an edit is not saved, or while a new task that could not be added is on the page.
 
 ### Deleting while a save is running
 
 1. The waiting timer is stopped, and the task is marked as "being deleted".
 2. The client waits for the running save to settle. A timeout can leave the outcome on the server uncertain.
 3. The DELETE request is sent.
-4. **Success or 404:** the task and its waiting edits are removed. A 404 means that it was already gone, which is what the
-   user wanted.
-5. **Another error:** the task stays, its waiting edits are saved after all, and the dialog shows the reason.
+4. **Success, or 404 from the backend:** the task and its waiting edits are removed. A 404 means that it was already gone, which is
+   what the user wanted. A 404 page of the hosting platform does not count.
+5. **Another error:** the task stays, and the dialog shows the reason. Waiting edits are saved after all. An edit that had
+   already failed waits for Retry.
 
 ## HTTP 429 recovery
 
@@ -414,7 +426,7 @@ The wait applies to new API requests in this tab. When the wait ends, pressing *
 task sends its pending changes. The timer alone never resends the edit.
 
 - Reloading the page discards changes held only in memory.
-- For a failed creation, **Edit again** restores the draft. The user must submit it again or discard it.
+- For a failed creation, **Edit again** opens the draft. It stays on the page until it was added or discarded.
 - A failed subtask tick rolls back. Tick it again after the wait.
 - `Retry-After` can contain seconds or a date. Both are understood.
 - If two requests are refused, the longer waiting time counts.
@@ -612,15 +624,15 @@ See [TESTING.md](TESTING.md#what-the-tests-cannot-prove) for the consequences.
 
 ## Known technical limitations
 
-These points were found by reading the code. None was changed while writing this document.
+These points were found by reading the code.
 
 | Topic | Detail |
 | --- | --- |
 | Two failed subtask ticks | If a box is ticked twice quickly and **both** requests fail, the second rollback leaves it in the opposite state. A reload corrects it. |
 | Refused status stays | After a refused edit, the details show "Not saved" until the next edit of that task, even when the reason is no longer visible |
-| "today's" in a task name | Date recognition finds "today" inside "today's". See [FEATURES.md](FEATURES.md#smart-date-recognition). |
 | Last minute of the day | A date-only task is due at 23:59:00, so it can become overdue shortly before midnight. A code comment says that this happens only "once the day is over". |
-| Unexpected success answer | An answer with status 200 that is not JSON counts as refused, so the edit is undone |
+| Drafts live in memory only | Unsaved edits and failed new tasks are lost after a reload. The browser only warns. |
+| Uncertain creation | After a timeout the user can still submit the same task again. The app warns, but the API has no key that detects a repeated creation. |
 | Last change wins | Two tabs can overwrite each other's change to the same field without a warning |
 | Slow requests | One API request can run several queries of up to 10 seconds each. The browser stops after 15 seconds, although the server may continue. |
 | Fixed time zone | India time is fixed in the frontend and the backend |

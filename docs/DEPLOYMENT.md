@@ -234,8 +234,8 @@ To enforce the limit later:
 3. Change the action to **Too Many Requests (429)** and publish the rule.
 4. Test the [recovery in the frontend](ARCHITECTURE.md#http-429-recovery) in a preview.
 
-**Use only the 429 action.** Deny and Challenge send other answers. The frontend would treat them as a final refusal and undo the user's
-edit.
+**Use only the 429 action.** Deny and Challenge send other answers. The frontend keeps the user's edit then too, but it
+can't tell the user how long to wait.
 
 According to the original plan, Vercel counts per region, so the limit is not exact. Several people behind one IP address share it.
 

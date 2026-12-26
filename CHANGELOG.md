@@ -35,6 +35,11 @@ files are placeholders and do not describe releases.
 ### Fixed
 
 - Improved validation, the reliability of autosave, error recovery and accessibility, with regression tests.
+- Erasing a task name letter by letter no longer saves a half-erased name.
+- Edits are only undone when the backend really refused them. They are kept after 401, 403, 408 and unreadable answers.
+- Deleting a category no longer makes other waiting edits of its tasks fail.
+- Date recognition leaves expressions such as "today's" and "5pm to 6pm" in the task name.
+- A new task that could not be added stays on the page until it is added or discarded, and the browser warns before leaving.
 
 ### Security
 
