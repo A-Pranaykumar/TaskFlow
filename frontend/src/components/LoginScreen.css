@@ -1,0 +1,170 @@
+/* The <dialog> covers the whole screen. Its solid background hides the app behind it. */
+.login {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  padding: 0;
+  border: none;
+  background: var(--bg);
+  color: var(--text);
+  overflow-y: auto;
+}
+
+/* Only an open dialog may use grid, otherwise a closed one would be visible. */
+.login[open] {
+  display: grid;
+  /* max-content: the preview never gets lower than its content. The page scrolls instead. */
+  grid-template-rows: max-content 1fr;
+  /* minmax(0, ...) lets the column get smaller than Google's button, which is then drawn again. */
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* The page itself has the focus until Google's button is there. It needs no focus ring. */
+.login:focus-visible {
+  outline: none;
+  border-radius: 0;
+}
+
+/* On small screens at most 400px wide, like Google's button and the preview above. */
+.login__auth {
+  align-self: center;
+  width: calc(100% - 2 * var(--space-5));
+  max-width: 400px;
+  margin: 0 auto;
+  padding: clamp(18px, 3.4dvh, 32px) 0 calc(var(--space-4) + env(safe-area-inset-bottom));
+}
+
+.login__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.27rem;
+  font-weight: 700;
+  letter-spacing: -0.05em;
+}
+
+.login__brand img {
+  width: 30px;
+  height: 30px;
+}
+
+.login__title {
+  margin-top: clamp(12px, 2.4dvh, 24px);
+  font-size: 1.5rem;
+  letter-spacing: -0.04em;
+}
+
+.login__text {
+  margin-top: 4px;
+  color: var(--text-secondary);
+}
+
+.login__error {
+  margin-top: var(--space-4);
+}
+
+/* A fixed height, so nothing jumps when the button appears. */
+.login__action {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  min-height: var(--control-height);
+  margin: clamp(16px, 2.8dvh, 24px) 0 var(--space-4);
+}
+
+/* Has the size of Google's button, which takes its place. */
+.login__status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+/* The blue glow around Google's button. The shadow uses the blue of the button itself.
+   "color-scheme: light" removes the white corners around the button in the dark theme. */
+.login__google {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  border-radius: var(--radius-full);
+  box-shadow: 0 6px 18px rgba(26, 115, 232, 0.3);
+  color-scheme: light;
+  transition: box-shadow var(--duration) ease;
+}
+
+.login__google:hover,
+.login__google:focus-within {
+  box-shadow: 0 8px 26px rgba(26, 115, 232, 0.5);
+}
+
+/* Hidden, but it keeps its width, which Google's button needs. */
+.login__google--waiting {
+  position: absolute;
+  visibility: hidden;
+}
+
+.login__note {
+  display: flex;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.login__note svg {
+  margin-top: 2px;
+}
+
+/* ---------- Large screens: two sides ---------- */
+@media (min-width: 860px) {
+  .login[open] {
+    grid-template-rows: minmax(100%, auto);
+    grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
+  }
+
+  .login__auth {
+    max-width: 320px;
+    padding: var(--space-10) 0;
+    animation: login-rise 0.5s var(--ease-out) backwards;
+  }
+
+  .login__brand {
+    font-size: 1.5rem;
+  }
+
+  .login__brand img {
+    width: 40px;
+    height: 40px;
+  }
+
+  .login__title {
+    margin-top: 44px;
+    font-size: 2rem;
+  }
+
+  .login__text {
+    margin-top: var(--space-2);
+  }
+
+  .login__action {
+    margin: 28px 0 var(--space-5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login__auth {
+    animation: none;
+  }
+
+  .login__google {
+    transition: none;
+  }
+}

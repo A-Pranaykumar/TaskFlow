@@ -1,0 +1,70 @@
+/* Sits above the sticky toolbar, so the open menus are not covered by it. */
+.app-header {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 76px;
+}
+
+.app-header__wordmark {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.05em;
+}
+
+.app-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.app-header__divider {
+  width: 1px;
+  height: 22px;
+  margin: 0 8px;
+  background: var(--border);
+}
+
+.app-header__avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.app-header__user-name,
+.app-header__user-email {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.app-header__user-name {
+  color: var(--text);
+  font-size: var(--text-base);
+}
+
+@media (max-width: 600px) {
+  .app-header {
+    height: 62px;
+    padding: 0 12px 0 17px;
+  }
+
+  .app-header__wordmark {
+    font-size: 1.27rem;
+  }
+
+  .app-header__actions {
+    gap: 0;
+  }
+
+  .app-header__divider {
+    display: none;
+  }
+}

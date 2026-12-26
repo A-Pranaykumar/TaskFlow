@@ -31,6 +31,13 @@ export function findUnknownFields(object, allowedFields) {
   return Object.keys(object).filter((key) => !allowedFields.includes(key));
 }
 
+// PostgreSQL can't store the invisible "null character" (code 0) in a text.
+// Normal typing never produces it, so we reject it instead of causing a database error.
+// Returns an error message, or null when the text is fine.
+export function checkNullCharacters(text, fieldName) {
+  return text.includes("\0") ? `${fieldName} must not contain null characters` : null;
+}
+
 // Checks a required text field such as a title or name.
 // Returns an error message, or null when the value is valid.
 export function checkRequiredText(value, fieldName, maxLength) {
@@ -42,13 +49,21 @@ export function checkRequiredText(value, fieldName, maxLength) {
     return `${fieldName} must be ${maxLength} characters or fewer`;
   }
 
-  return null;
+  return checkNullCharacters(value, fieldName);
 }
 
 // Turns an ISO date-time string into a Date object.
 // Returns null when the value is not a valid date-time with a timezone.
 export function parseDateTime(value) {
   if (typeof value !== "string" || !ISO_DATE_TIME_PATTERN.test(value)) {
+    return null;
+  }
+
+  // JavaScript can silently turn 30 February into 2 March, so check the day ourselves.
+  const [year, month, day] = value.slice(0, 10).split("-").map(Number);
+  // Day 0 of the next month is the last day of this month (28, 29, 30 or 31).
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (day > daysInMonth) {
     return null;
   }
 

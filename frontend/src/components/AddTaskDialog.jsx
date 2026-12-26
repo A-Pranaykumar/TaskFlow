@@ -1,224 +1,294 @@
-import { useState } from "react";
-import { LoaderCircle, Star } from "lucide-react";
-import Modal from "./Modal.jsx";
-import SegmentedControl from "./SegmentedControl.jsx";
-import DueDateField from "./DueDateField.jsx";
+import { useRef, useState } from "react";
 import {
-  DESCRIPTION_MAX_LENGTH,
-  PRIORITY_OPTIONS,
-  TITLE_MAX_LENGTH,
-} from "../utils/taskUtils.js";
+  CalendarCheck,
+  CalendarDays,
+  LoaderCircle,
+  Plus,
+  SunMedium,
+  Sunrise,
+  X,
+} from "lucide-react";
+import Modal from "./Modal.jsx";
+import { useIsMounted } from "../hooks/useIsMounted.js";
+import {
+  MAX_DATE_KEY,
+  MIN_DATE_KEY,
+  addDaysToKey,
+  buildDueDateIso,
+  formatDueLabel,
+  getDateKey,
+  getTimeValue,
+  hasSpecificTime,
+  isUsableDateKey,
+} from "../utils/dateUtils.js";
+import { parseTaskText } from "../utils/parseTaskText.js";
+import { getGroupLabel, getTaskGroupId } from "../utils/taskGroups.js";
+import { TITLE_MAX_LENGTH } from "../utils/taskUtils.js";
 import "./AddTaskDialog.css";
 
-const PRIORITY_COLORS = {
-  URGENT: "var(--priority-urgent)",
-  HIGH: "var(--priority-high)",
-  MEDIUM: "var(--priority-medium)",
-  LOW: "var(--priority-low)",
-};
+// Splits a saved due date into the parts used by the date and time fields.
+function getPickedDate(dueDate) {
+  const date = new Date(dueDate);
+  return {
+    dateKey: getDateKey(date),
+    time: hasSpecificTime(dueDate) ? getTimeValue(date) : "",
+  };
+}
 
-const PRIORITY_CONTROL_OPTIONS = PRIORITY_OPTIONS.map((option) => ({
-  ...option,
-  color: PRIORITY_COLORS[option.value],
-}));
-
-// The "Add task" dialog (a bottom sheet on phones).
-function AddTaskDialog({ isOpen, onClose, onCreate, categories, defaults, now, isMobile }) {
+// The "New task" window (a bottom sheet on phones).
+// draft: { title, dueDate } of a task that could not be added earlier, or null.
+function AddTaskDialog({ isOpen, onClose, onCreate, defaultDateKey, now, draft = null }) {
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="New task" isMobile={isMobile}>
-      {/* The form only exists while open, so it starts empty every time. */}
-      {isOpen && (
-        <AddTaskForm
-          onClose={onClose}
-          onCreate={onCreate}
-          categories={categories}
-          defaults={defaults}
-          now={now}
-        />
-      )}
+    <Modal isOpen={isOpen} onClose={onClose} title="New task">
+      {/* The form is created again each time the window opens, so no old text is left. */}
+      <AddTaskForm
+        onClose={onClose}
+        onCreate={onCreate}
+        defaultDateKey={draft ? "" : defaultDateKey}
+        now={now}
+        draft={draft}
+      />
     </Modal>
   );
 }
 
-function AddTaskForm({ onClose, onCreate, categories, defaults, now }) {
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [priority, setPriority] = useState("MEDIUM");
-  const [dueDate, setDueDate] = useState(defaults.dueDate);
-  const [categoryId, setCategoryId] = useState(defaults.categoryId);
-  const [isStarred, setIsStarred] = useState(defaults.isStarred);
-  const [titleError, setTitleError] = useState("");
-  const [submitError, setSubmitError] = useState("");
+// The due date can come from three places. The first one that exists is used:
+// 1. The user picked it with a button or date field ("pickedDate").
+// 2. The user typed it, for example "tomorrow 5pm".
+// 3. The view the dialog was opened from, for example Today ("fallbackDateKey").
+function AddTaskForm({ onClose, onCreate, defaultDateKey, now, draft }) {
+  const [text, setText] = useState(draft ? draft.title : "");
+  // { dateKey, time } or null
+  const [pickedDate, setPickedDate] = useState(() => {
+    return draft?.dueDate ? getPickedDate(draft.dueDate) : null;
+  });
+  const [fallbackDateKey, setFallbackDateKey] = useState(defaultDateKey);
+  // Becomes true when the user removes the suggestion: the typed words stay in the title.
+  // The date of a draft was already found earlier, so its title must stay as it is.
+  const [isRecognitionOff, setIsRecognitionOff] = useState(draft !== null);
+  const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const titleRef = useRef(null);
+  const isMountedRef = useIsMounted();
 
-  // Checks the form before sending it. Returns true when everything is fine.
-  function validateForm() {
-    const trimmedTitle = title.trim();
+  const todayKey = getDateKey(now);
+  const tomorrowKey = addDaysToKey(todayKey, 1);
 
-    if (trimmedTitle === "") {
-      setTitleError("Please give your task a title.");
-      return false;
+  function readText(value) {
+    if (isRecognitionOff) {
+      return { title: value.trim(), dateKey: "", time: "" };
     }
-    if (trimmedTitle.length > TITLE_MAX_LENGTH) {
-      setTitleError(`Keep the title under ${TITLE_MAX_LENGTH} characters.`);
-      return false;
+    return parseTaskText(value, todayKey);
+  }
+
+  const typed = readText(text);
+
+  let dateKey = typed.dateKey || fallbackDateKey;
+  let time = typed.time;
+  if (time && !dateKey) {
+    // Only a time was typed ("Call mum 5pm"), so we assume today.
+    dateKey = todayKey;
+  }
+  if (pickedDate) {
+    dateKey = pickedDate.dateKey;
+    time = pickedDate.time;
+  }
+
+  // null means "no due date". Half-typed years are ignored until they are complete.
+  let dueDate = null;
+  if (dateKey && isUsableDateKey(dateKey)) {
+    dueDate = buildDueDateIso(dateKey, time);
+  }
+
+  // Where the new task will appear, for example "Tomorrow".
+  const targetGroupId = getTaskGroupId({ status: "PENDING", dueDate }, now);
+
+  function handleTextChange(event) {
+    const newText = event.target.value;
+    setText(newText);
+    setErrorMessage("");
+
+    if (newText === "") {
+      setIsRecognitionOff(false);
     }
 
-    setTitleError("");
-    return true;
+    // If a date was picked earlier and the user now types a new one, the newest wins.
+    if (pickedDate) {
+      const newTyped = readText(newText);
+      const updatedDate = { ...pickedDate };
+      if (newTyped.dateKey && newTyped.dateKey !== typed.dateKey) {
+        updatedDate.dateKey = newTyped.dateKey;
+      }
+      if (newTyped.time && newTyped.time !== typed.time) {
+        updatedDate.time = newTyped.time;
+        updatedDate.dateKey = updatedDate.dateKey || todayKey;
+      }
+      setPickedDate(updatedDate);
+    }
+  }
+
+  // Today and Tomorrow work like switches: pressing the active one removes the date.
+  function handleShortcut(shortcutDateKey) {
+    if (dateKey === shortcutDateKey) {
+      handleRemoveDate();
+      return;
+    }
+    setPickedDate({ dateKey: shortcutDateKey, time });
+    titleRef.current.focus();
+  }
+
+  function handleDateChange(event) {
+    const newDateKey = event.target.value;
+    setPickedDate({ dateKey: newDateKey, time: newDateKey ? time : "" });
+  }
+
+  function handleTimeChange(event) {
+    // A time needs a day, so use today when no date was chosen.
+    setPickedDate({ dateKey: dateKey || todayKey, time: event.target.value });
+  }
+
+  function handleRemoveDate() {
+    setPickedDate(null);
+    setFallbackDateKey("");
+    setIsRecognitionOff(true);
+    setIsDatePickerOpen(false);
+    titleRef.current.focus();
   }
 
   async function handleSubmit(event) {
     event.preventDefault();
-    if (isSubmitting || !validateForm()) {
+    // Prevents creating the task twice when Enter is pressed quickly.
+    if (isSubmitting) {
+      return;
+    }
+    if (typed.title === "") {
+      setErrorMessage("Give your task a name first.");
+      titleRef.current.focus();
+      return;
+    }
+    if (dateKey && !dueDate) {
+      setErrorMessage("Please check the date.");
       return;
     }
 
-    // Only send fields that have a value; the backend fills in the rest.
-    const taskData = {
-      title: title.trim(),
-      priority,
-      isStarred,
-      status: defaults.status,
-    };
-
-    const trimmedDescription = description.trim();
-    if (trimmedDescription !== "") {
-      taskData.description = trimmedDescription;
-    }
-    if (dueDate) {
-      taskData.dueDate = dueDate;
-    }
-    if (categoryId) {
-      taskData.categoryId = categoryId;
-    }
-
     setIsSubmitting(true);
-    setSubmitError("");
+    setErrorMessage("");
 
     try {
-      await onCreate(taskData);
-      onClose();
+      await onCreate({ title: typed.title, dueDate });
+      // The user may have closed this window and opened a new one in the meantime.
+      // Then this form is gone, and it must not close the new window.
+      if (isMountedRef.current) {
+        onClose();
+      }
     } catch (error) {
-      setSubmitError(error.message);
+      // Keep the window open with everything the user typed.
+      setErrorMessage(error.message);
       setIsSubmitting(false);
     }
   }
 
   return (
     <form className="add-task" onSubmit={handleSubmit} noValidate>
-      <div className="add-task__fields">
-        <div>
-          <label htmlFor="new-task-title" className="visually-hidden">
-            Task title
-          </label>
-          <input
-            id="new-task-title"
-            className="input add-task__title"
-            value={title}
-            onChange={(event) => {
-              setTitle(event.target.value);
-              if (titleError) {
-                setTitleError("");
-              }
-            }}
-            placeholder="What needs to be done?"
-            maxLength={TITLE_MAX_LENGTH}
-            aria-invalid={titleError !== ""}
-            aria-describedby={titleError ? "new-task-title-error" : undefined}
-            autoComplete="off"
-            autoFocus
-          />
-          {titleError && (
-            <p id="new-task-title-error" className="field-error">
-              {titleError}
-            </p>
-          )}
-        </div>
+      <input
+        ref={titleRef}
+        type="text"
+        className="add-task__title"
+        value={text}
+        onChange={handleTextChange}
+        placeholder="What needs doing?"
+        maxLength={TITLE_MAX_LENGTH}
+        aria-label="Task name"
+        aria-invalid={errorMessage !== ""}
+        aria-describedby={errorMessage ? "add-task-error" : undefined}
+        autoComplete="off"
+        enterKeyHint="done"
+        dir="auto"
+        data-autofocus
+      />
 
-        <div>
-          <label htmlFor="new-task-description" className="visually-hidden">
-            Description
-          </label>
-          <textarea
-            id="new-task-description"
-            className="textarea"
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            placeholder="Description (optional)"
-            rows={2}
-            maxLength={DESCRIPTION_MAX_LENGTH}
-          />
-        </div>
+      {dueDate && (
+        <button
+          type="button"
+          className="add-task__preview"
+          onClick={handleRemoveDate}
+          aria-label={`Due ${formatDueLabel(dueDate, now)}. Remove the due date`}
+          title="Remove the due date"
+        >
+          <CalendarCheck size={16} aria-hidden="true" />
+          {formatDueLabel(dueDate, now)}
+          <X size={16} aria-hidden="true" />
+        </button>
+      )}
 
-        <div>
-          <span className="field-label">Priority</span>
-          <SegmentedControl
-            options={PRIORITY_CONTROL_OPTIONS}
-            value={priority}
-            onChange={setPriority}
-            ariaLabel="Priority"
-            size="full"
-          />
-        </div>
-
-        <div>
-          <span className="field-label">Due date</span>
-          <DueDateField value={dueDate} onChange={setDueDate} now={now} idPrefix="new-task-due" />
-        </div>
-
-        <div className="add-task__row">
-          <div className="add-task__category">
-            <label className="field-label" htmlFor="new-task-category">
-              Category
-            </label>
-            <select
-              id="new-task-category"
-              className="select"
-              value={categoryId}
-              onChange={(event) => setCategoryId(event.target.value)}
-            >
-              <option value="">No category</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <button
-            type="button"
-            className="button button--secondary add-task__star"
-            data-starred={isStarred}
-            aria-pressed={isStarred}
-            onClick={() => setIsStarred(!isStarred)}
-          >
-            <Star size={16} fill={isStarred ? "currentColor" : "none"} aria-hidden="true" />
-            {isStarred ? "Starred" : "Star"}
-          </button>
-        </div>
-
-        {submitError && (
-          <p className="add-task__submit-error" role="alert">
-            {submitError}
-          </p>
-        )}
+      <div className="add-task__shortcuts">
+        <button
+          type="button"
+          className="add-task__shortcut"
+          aria-pressed={dateKey === todayKey}
+          onClick={() => handleShortcut(todayKey)}
+        >
+          <SunMedium size={17} aria-hidden="true" />
+          Today
+        </button>
+        <button
+          type="button"
+          className="add-task__shortcut"
+          aria-pressed={dateKey === tomorrowKey}
+          onClick={() => handleShortcut(tomorrowKey)}
+        >
+          <Sunrise size={17} aria-hidden="true" />
+          Tomorrow
+        </button>
+        <button
+          type="button"
+          className="add-task__shortcut"
+          aria-label="Choose date and time"
+          title="Choose date and time"
+          aria-expanded={isDatePickerOpen}
+          onClick={() => setIsDatePickerOpen(!isDatePickerOpen)}
+        >
+          <CalendarDays size={17} aria-hidden="true" />
+        </button>
       </div>
 
-      <div className="add-task__footer">
-        <span className="add-task__hint">
-          Press <kbd>Enter</kbd> to add
-        </span>
-        <div className="add-task__buttons">
-          <button type="button" className="button button--secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="button button--primary" disabled={isSubmitting}>
-            {isSubmitting && <LoaderCircle size={16} className="spinner" aria-hidden="true" />}
-            Add task
-          </button>
+      {isDatePickerOpen && (
+        <div className="add-task__dates">
+          <label className="add-task__date-field">
+            Date
+            <input
+              type="date"
+              className="input"
+              value={dateKey}
+              min={MIN_DATE_KEY}
+              max={MAX_DATE_KEY}
+              onChange={handleDateChange}
+            />
+          </label>
+          <label className="add-task__date-field">
+            Time
+            <input type="time" className="input" value={time} onChange={handleTimeChange} />
+          </label>
         </div>
+      )}
+
+      {errorMessage && (
+        <p id="add-task-error" className="error-message add-task__error" role="alert">
+          {errorMessage}
+        </p>
+      )}
+
+      <div className="add-task__footer">
+        <span className="add-task__target">
+          <span aria-hidden="true">→ </span>
+          {getGroupLabel(targetGroupId)}
+        </span>
+        <button type="submit" className="button button--primary" disabled={isSubmitting}>
+          {isSubmitting && <LoaderCircle size={18} className="spinner" aria-hidden="true" />}
+          {!isSubmitting && <Plus size={18} aria-hidden="true" />}
+          Add task
+        </button>
       </div>
     </form>
   );

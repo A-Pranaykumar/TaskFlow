@@ -37,6 +37,45 @@ enum TaskPriority {
 // MODELS
 // ------------------------------------------------------
 
+// A person who signed in with Google.
+model User {
+  id String @id @default(uuid()) @db.Uuid
+
+  // Google's own ID for this account ("sub"). It never changes, unlike an email address,
+  // so this is the only field that decides which user is signing in.
+  googleSub String @unique @db.VarChar(255)
+
+  // Only shown in the account menu. Updated at every login.
+  email String @db.VarChar(320)
+  name  String @db.VarChar(200)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  sessions   Session[]
+  tasks      Task[]
+  categories Category[]
+}
+
+// One signed-in browser. Signing out deletes the row, so its cookie stops working.
+model Session {
+  id String @id @default(uuid()) @db.Uuid
+
+  // The SHA-256 hash of the token in the cookie. The token itself is never stored,
+  // so nobody can sign in with a copy of this table.
+  tokenHash String @unique @db.Char(64)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+
+  userId String @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  // Find expired sessions quickly when cleaning up.
+  @@index([expiresAt])
+}
+
 // A single to-do item.
 model Task {
   id          String       @id @default(uuid()) @db.Uuid
@@ -55,6 +94,12 @@ model Task {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
+  // The owner. Only tasks from before the login existed have no owner. Nobody can see
+  // those in the app until they are assigned by hand (see docs/DATABASE.md).
+  // Restrict: a user who still has tasks can't be deleted by accident.
+  userId String? @db.Uuid
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Restrict)
+
   // Optional link to a category.
   // If the category is deleted, categoryId becomes null and the task stays.
   categoryId String?   @db.Uuid
@@ -67,12 +112,18 @@ model Task {
   @@index([categoryId])
   // Filter by status and sort or check by due date (used for overdue tasks).
   @@index([status, dueDate])
+  // Load all tasks of one user, newest first.
+  @@index([userId, createdAt])
 }
 
 // A group that tasks can be organised into, such as "Work" or "Personal".
 model Category {
   id   String @id @default(uuid()) @db.Uuid
-  name String @unique @db.VarChar(50)
+  name String @db.VarChar(50)
+
+  // The name in lower case, so "Work" and "work" count as the same name.
+  // It is longer than the name, because a few letters become two in lower case.
+  nameKey String @db.VarChar(100)
 
   // Hex color code, for example "#6366F1".
   color String @default("#6366F1") @db.VarChar(7)
@@ -80,8 +131,15 @@ model Category {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
+  // The owner. It works like the owner of a task (see above).
+  userId String? @db.Uuid
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Restrict)
+
   // All tasks that belong to this category.
   tasks Task[]
+
+  // Every user has their own names. This also finds all categories of one user quickly.
+  @@unique([userId, nameKey])
 }
 
 // A small checklist step inside a task.

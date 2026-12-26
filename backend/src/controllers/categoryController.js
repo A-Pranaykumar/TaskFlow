@@ -60,13 +60,16 @@ function sendDuplicateNameResponse(res) {
   });
 }
 
-// Looks for another category with the same name, ignoring upper/lower case,
-// so "Work" and "work" count as duplicates.
+// Names are compared in lower case, so "Work" and "work" count as duplicates.
+// The database makes sure that every user has each name only once.
+function getNameKey(name) {
+  return name.toLowerCase();
+}
+
+// Looks for another category of this user with the same name.
 // When updating, pass the category's own ID so it doesn't match itself.
-async function findCategoryWithSameName(name, categoryIdToIgnore) {
-  const where = {
-    name: { equals: name, mode: "insensitive" },
-  };
+async function findCategoryWithSameName(nameKey, userId, categoryIdToIgnore) {
+  const where = { userId, nameKey };
 
   if (categoryIdToIgnore) {
     where.id = { not: categoryIdToIgnore };
@@ -102,6 +105,7 @@ function validateCategoryBody(body, isCreating) {
       errors.push(nameError);
     } else {
       categoryData.name = body.name.trim();
+      categoryData.nameKey = getNameKey(categoryData.name);
     }
   }
 
@@ -120,11 +124,13 @@ function validateCategoryBody(body, isCreating) {
 
 // ------------------------------------------------------
 // CONTROLLERS
+// Every query contains "userId: req.user.id", so categories of other users are never found.
 // ------------------------------------------------------
 
 // GET /api/categories
 export async function getCategories(req, res) {
   const categories = await prisma.category.findMany({
+    where: { userId: req.user.id },
     orderBy: { name: "asc" },
     include: CATEGORY_INCLUDE,
   });
@@ -143,13 +149,13 @@ export async function createCategory(req, res) {
     return res.status(400).json({ success: false, message: "Validation failed", errors });
   }
 
-  const duplicateCategory = await findCategoryWithSameName(categoryData.name);
+  const duplicateCategory = await findCategoryWithSameName(categoryData.nameKey, req.user.id);
   if (duplicateCategory) {
     return sendDuplicateNameResponse(res);
   }
 
   const newCategory = await prisma.category.create({
-    data: categoryData,
+    data: { ...categoryData, userId: req.user.id },
     include: CATEGORY_INCLUDE,
   });
 
@@ -168,20 +174,25 @@ export async function updateCategory(req, res) {
     return res.status(400).json({ success: false, message: "Validation failed", errors });
   }
 
-  const existingCategory = await prisma.category.findUnique({ where: { id: categoryId } });
+  const where = { id: categoryId, userId: req.user.id };
+  const existingCategory = await prisma.category.findUnique({ where });
   if (!existingCategory) {
     return sendCategoryNotFoundResponse(res);
   }
 
   if (categoryData.name !== undefined) {
-    const duplicateCategory = await findCategoryWithSameName(categoryData.name, categoryId);
+    const duplicateCategory = await findCategoryWithSameName(
+      categoryData.nameKey,
+      req.user.id,
+      categoryId
+    );
     if (duplicateCategory) {
       return sendDuplicateNameResponse(res);
     }
   }
 
   const updatedCategory = await prisma.category.update({
-    where: { id: categoryId },
+    where,
     data: categoryData,
     include: CATEGORY_INCLUDE,
   });
@@ -196,8 +207,9 @@ export async function deleteCategory(req, res) {
     return sendInvalidIdResponse(res);
   }
 
+  const where = { id: categoryId, userId: req.user.id };
   const existingCategory = await prisma.category.findUnique({
-    where: { id: categoryId },
+    where,
     include: CATEGORY_INCLUDE,
   });
 
@@ -207,7 +219,7 @@ export async function deleteCategory(req, res) {
 
   // The tasks are NOT deleted. The database sets their categoryId to null
   // (onDelete: SetNull), so they simply become uncategorized.
-  await prisma.category.delete({ where: { id: categoryId } });
+  await prisma.category.delete({ where });
 
   res.status(200).json({
     success: true,

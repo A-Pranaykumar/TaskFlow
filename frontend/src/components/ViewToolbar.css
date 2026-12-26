@@ -1,0 +1,101 @@
+.toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  padding: 15px 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.toolbar__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolbar__view {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--radius);
+  color: var(--text-secondary);
+  font-size: 0.97rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.toolbar__view:hover,
+.toolbar__view[aria-pressed="true"],
+.toolbar__view[aria-expanded="true"],
+.toolbar__more--active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.toolbar__add {
+  margin-left: auto;
+  border-radius: 14px;
+}
+
+@media (max-width: 700px) {
+  .toolbar__row {
+    gap: 2px;
+  }
+
+  .toolbar__view {
+    padding: 0 9px;
+    font-size: 0.92rem;
+  }
+
+  .toolbar__add {
+    padding: 0 12px;
+  }
+
+  /* Open the "More" menu towards the left, so it stays on the screen. */
+  .toolbar .dropdown__menu {
+    right: 0;
+    left: auto;
+  }
+}
+
+/* Phones: shorter labels, and "Add task" becomes a plus button. */
+@media (max-width: 600px) {
+  .toolbar {
+    padding: 9px 0;
+  }
+
+  .toolbar__wide-text {
+    display: none;
+  }
+
+  .toolbar__view {
+    font-size: 0.9rem;
+  }
+
+  .toolbar__add {
+    width: 44px;
+    padding: 0;
+  }
+}
+
+@media (max-width: 365px) {
+  .toolbar__row {
+    gap: 0;
+  }
+
+  .toolbar__view {
+    padding: 0 6px;
+    font-size: 0.84rem;
+  }
+
+  .toolbar .dropdown__menu {
+    right: -40px;
+  }
+}

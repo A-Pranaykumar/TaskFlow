@@ -15,7 +15,7 @@ function EmptyState({ icon: Icon, title, message, action, tone = "neutral" }) {
     >
       {Icon && (
         <span className="empty-state__icon" aria-hidden="true">
-          <Icon size={22} strokeWidth={1.75} />
+          <Icon size={34} strokeWidth={1.75} />
         </span>
       )}
       <h3 className="empty-state__title">{title}</h3>

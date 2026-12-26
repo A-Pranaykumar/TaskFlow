@@ -34,6 +34,24 @@ export function errorHandler(error, req, res, next) {
     });
   }
 
+  // The address contains a broken code, for example "/api/tasks/%E0%A4%A".
+  if (error instanceof URIError) {
+    return res.status(400).json({
+      success: false,
+      message: "Request address is not valid",
+    });
+  }
+
+  // Express marks other mistakes in a request with a status from 400 to 499,
+  // for example a body in an unknown text encoding.
+  // The original message can repeat parts of the request, so we don't send it.
+  if (error.status >= 400 && error.status < 500) {
+    return res.status(error.status).json({
+      success: false,
+      message: "Request could not be read",
+    });
+  }
+
   // Known database errors from Prisma, turned into friendly messages.
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     // Unique constraint failed (for example, a duplicate category name).

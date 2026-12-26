@@ -1,45 +1,30 @@
-import { motion } from "motion/react";
 import "./Checkbox.css";
 
-// A round check button used for tasks (and a square one for subtasks).
-// The ring color shows the task's priority, like a quiet hint.
-function Checkbox({ checked, onChange, label, priority = "MEDIUM", shape = "round" }) {
-  function handleClick(event) {
-    // Stop the click from also opening the task underneath.
-    event.stopPropagation();
-    onChange();
-  }
-
+// The round check button used for tasks and subtasks.
+// The button is larger than the visible circle, so it is easy to tap.
+function Checkbox({ checked, onChange, label }) {
   return (
-    <motion.button
+    <button
       type="button"
       role="checkbox"
       aria-checked={checked}
       aria-label={label}
-      className={`checkbox checkbox--${shape} checkbox--${priority.toLowerCase()}`}
-      onClick={handleClick}
-      whileTap={{ scale: 0.85 }}
+      className="checkbox"
+      onClick={onChange}
     >
-      <motion.span
-        className="checkbox__box"
-        initial={false}
-        animate={checked ? { scale: [1, 1.18, 1] } : { scale: 1 }}
-        transition={{ duration: 0.28, ease: "easeOut" }}
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <motion.path
-            d="M4 8.4l2.6 2.6L12 5.6"
-            fill="none"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            initial={false}
-            animate={{ pathLength: checked ? 1 : 0, opacity: checked ? 1 : 0 }}
-            transition={{ duration: 0.22, ease: "easeOut" }}
-          />
+      <span className="checkbox__circle">
+        {/* pathLength="1" lets the CSS "draw" the check mark from 0 to 1. */}
+        <svg
+          className="checkbox__mark"
+          viewBox="0 0 24 24"
+          width="15"
+          height="15"
+          aria-hidden="true"
+        >
+          <path d="M20 6 9 17l-5-5" pathLength="1" />
         </svg>
-      </motion.span>
-    </motion.button>
+      </span>
+    </button>
   );
 }
 

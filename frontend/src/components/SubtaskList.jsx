@@ -1,24 +1,35 @@
 import { useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import { LoaderCircle, Plus, Trash2 } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { LoaderCircle, Plus, X } from "lucide-react";
 import Checkbox from "./Checkbox.jsx";
-import { TITLE_MAX_LENGTH } from "../utils/taskUtils.js";
+import { TITLE_MAX_LENGTH, getSubtaskProgress } from "../utils/taskUtils.js";
 import "./SubtaskList.css";
 
 // The checklist inside a task: add, tick, rename and delete small steps.
-function SubtaskList({ subtasks, onCreate, onToggle, onRename, onDelete }) {
+// actions: { create, toggle, rename, remove }. Each one throws an error when saving fails.
+function SubtaskList({ subtasks, actions }) {
   const [newTitle, setNewTitle] = useState("");
   const [isAdding, setIsAdding] = useState(false);
   const [editingSubtaskId, setEditingSubtaskId] = useState(null);
   const [editDraft, setEditDraft] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+  const shouldReduceMotion = useReducedMotion();
 
-  const completedCount = subtasks.filter((subtask) => subtask.isCompleted).length;
-  let percentage = 0;
-  if (subtasks.length > 0) {
-    percentage = Math.round((completedCount / subtasks.length) * 100);
+  const progress = getSubtaskProgress({ subtasks });
+
+  // Runs one action and shows a message if it fails. Returns true when it worked.
+  async function runAction(action) {
+    setErrorMessage("");
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      setErrorMessage(`Couldn't save the subtask. ${error.message}`);
+      return false;
+    }
   }
 
-  async function handleAddSubtask(event) {
+  async function handleAdd(event) {
     event.preventDefault();
     const trimmedTitle = newTitle.trim();
     if (trimmedTitle === "" || isAdding) {
@@ -26,7 +37,7 @@ function SubtaskList({ subtasks, onCreate, onToggle, onRename, onDelete }) {
     }
 
     setIsAdding(true);
-    const succeeded = await onCreate(trimmedTitle);
+    const succeeded = await runAction(() => actions.create(trimmedTitle));
     setIsAdding(false);
 
     // Clear the field only when the subtask was really saved.
@@ -40,58 +51,53 @@ function SubtaskList({ subtasks, onCreate, onToggle, onRename, onDelete }) {
     setEditDraft(subtask.title);
   }
 
-  function finishEditing(subtask) {
+  async function finishEditing(subtask) {
     const trimmedTitle = editDraft.trim();
-    setEditingSubtaskId(null);
 
-    // An empty title is not allowed, so we simply keep the old one.
-    if (trimmedTitle !== "" && trimmedTitle !== subtask.title) {
-      onRename(subtask, trimmedTitle);
+    // An empty or unchanged title needs no saving.
+    if (trimmedTitle === "" || trimmedTitle === subtask.title) {
+      setEditingSubtaskId(null);
+      return;
+    }
+
+    // If saving fails, the field stays open so the new text isn't lost.
+    const succeeded = await runAction(() => actions.rename(subtask, trimmedTitle));
+    if (succeeded) {
+      // Only close this field, not another one the user opened in the meantime.
+      setEditingSubtaskId((currentId) => (currentId === subtask.id ? null : currentId));
     }
   }
 
-  function handleEditKeyDown(event, subtask) {
+  function handleEditKeyDown(event) {
     if (event.key === "Enter") {
       event.preventDefault();
-      finishEditing(subtask);
+      // Leaving the field saves it (see onBlur).
+      event.currentTarget.blur();
     }
     if (event.key === "Escape") {
-      // Stop Escape from also closing the whole panel.
+      // Cancel the rename without closing the whole panel.
+      event.preventDefault();
       event.stopPropagation();
       setEditingSubtaskId(null);
     }
   }
 
   return (
-    <div className="subtasks">
+    <section className="subtasks" aria-label="Subtasks">
       <div className="subtasks__header">
-        <h3 className="subtasks__title">Subtasks</h3>
-        {subtasks.length > 0 && (
-          <span className="subtasks__count">
-            {completedCount}/{subtasks.length}
-          </span>
-        )}
+        <h3>Subtasks</h3>
+        <span className="subtasks__count">
+          {progress.completed}/{progress.total}
+        </span>
       </div>
 
-      {subtasks.length > 0 && (
-        <div
-          className="subtasks__progress"
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percentage}
-          aria-label="Subtask progress"
-        >
-          <motion.span
-            className="subtasks__progress-fill"
-            initial={false}
-            animate={{ width: `${percentage}%` }}
-            transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-          />
+      {progress.total > 0 && (
+        <div className="subtasks__meter" aria-hidden="true">
+          <span className="subtasks__meter-fill" style={{ width: `${progress.percentage}%` }} />
         </div>
       )}
 
-      <ul className="subtasks__list">
+      <ul>
         <AnimatePresence initial={false}>
           {subtasks.map((subtask) => (
             <motion.li
@@ -101,25 +107,24 @@ function SubtaskList({ subtasks, onCreate, onToggle, onRename, onDelete }) {
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: "auto" }}
               exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.18 }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.18 }}
             >
               <div className="subtask__inner">
                 <Checkbox
-                  shape="square"
                   checked={subtask.isCompleted}
-                  onChange={() => onToggle(subtask)}
-                  label={subtask.isCompleted ? `Mark "${subtask.title}" as not done` : `Mark "${subtask.title}" as done`}
+                  onChange={() => runAction(() => actions.toggle(subtask))}
+                  label={subtask.title}
                 />
 
                 {editingSubtaskId === subtask.id && (
                   <input
-                    className="subtask__input"
+                    className="input subtask__input"
                     value={editDraft}
                     onChange={(event) => setEditDraft(event.target.value)}
                     onBlur={() => finishEditing(subtask)}
-                    onKeyDown={(event) => handleEditKeyDown(event, subtask)}
+                    onKeyDown={handleEditKeyDown}
                     maxLength={TITLE_MAX_LENGTH}
-                    aria-label="Subtask title"
+                    aria-label="Subtask name"
                     autoFocus
                   />
                 )}
@@ -129,7 +134,9 @@ function SubtaskList({ subtasks, onCreate, onToggle, onRename, onDelete }) {
                     type="button"
                     className="subtask__title"
                     onClick={() => startEditing(subtask)}
-                    title="Click to rename"
+                    aria-label={`Rename subtask ${subtask.title}`}
+                    title="Rename"
+                    dir="auto"
                   >
                     {subtask.title}
                   </button>
@@ -137,11 +144,11 @@ function SubtaskList({ subtasks, onCreate, onToggle, onRename, onDelete }) {
 
                 <button
                   type="button"
-                  className="icon-button icon-button--small subtask__delete"
-                  onClick={() => onDelete(subtask)}
-                  aria-label={`Delete subtask "${subtask.title}"`}
+                  className="icon-button subtask__delete"
+                  onClick={() => runAction(() => actions.remove(subtask))}
+                  aria-label={`Delete subtask ${subtask.title}`}
                 >
-                  <Trash2 size={14} />
+                  <X size={16} aria-hidden="true" />
                 </button>
               </div>
             </motion.li>
@@ -149,28 +156,35 @@ function SubtaskList({ subtasks, onCreate, onToggle, onRename, onDelete }) {
         </AnimatePresence>
       </ul>
 
-      <form className="subtasks__add" onSubmit={handleAddSubtask}>
-        {isAdding ? (
-          <LoaderCircle size={16} className="spinner subtasks__add-icon" aria-hidden="true" />
-        ) : (
-          <Plus size={16} className="subtasks__add-icon" aria-hidden="true" />
-        )}
+      {errorMessage && (
+        <p className="error-message" role="alert">
+          {errorMessage}
+        </p>
+      )}
+
+      <form className="subtasks__add" onSubmit={handleAdd}>
         <input
           className="subtasks__add-input"
           value={newTitle}
           onChange={(event) => setNewTitle(event.target.value)}
-          placeholder="Add a subtask"
+          placeholder="Add a subtask…"
           maxLength={TITLE_MAX_LENGTH}
-          aria-label="New subtask title"
-          disabled={isAdding}
+          aria-label="New subtask"
+          autoComplete="off"
+          enterKeyHint="done"
+          readOnly={isAdding}
         />
-        {newTitle.trim() !== "" && (
-          <button type="submit" className="button button--secondary button--small" disabled={isAdding}>
-            Add
-          </button>
-        )}
+        <button
+          type="submit"
+          className="icon-button subtasks__add-button"
+          aria-label="Add subtask"
+          disabled={isAdding}
+        >
+          {isAdding && <LoaderCircle size={18} className="spinner" aria-hidden="true" />}
+          {!isAdding && <Plus size={20} aria-hidden="true" />}
+        </button>
       </form>
-    </div>
+    </section>
   );
 }
 

@@ -4,6 +4,7 @@ import {
   isValidUuid,
   isPlainObject,
   findUnknownFields,
+  checkNullCharacters,
   checkRequiredText,
   parseDateTime,
 } from "../utils/validators.js";
@@ -11,6 +12,7 @@ import {
   getTodayRangeInKolkata,
   getDueTodayCondition,
   getOverdueCondition,
+  isSupportedDueDate,
   isTaskOverdue,
 } from "../utils/taskDateHelpers.js";
 
@@ -38,7 +40,15 @@ const ALLOWED_TASK_FIELDS = [
 ];
 
 // The only query parameters GET /api/tasks understands.
-const ALLOWED_QUERY_PARAMS = ["search", "status", "priority", "categoryId", "view", "sortBy", "order"];
+const ALLOWED_QUERY_PARAMS = [
+  "search",
+  "status",
+  "priority",
+  "categoryId",
+  "view",
+  "sortBy",
+  "order",
+];
 const ALLOWED_VIEWS = ["today", "upcoming", "overdue", "starred"];
 const ALLOWED_SORT_FIELDS = ["createdAt", "dueDate", "priority"];
 const ALLOWED_SORT_ORDERS = ["asc", "desc"];
@@ -79,9 +89,10 @@ function sendTaskNotFoundResponse(res) {
   });
 }
 
-async function categoryExists(categoryId) {
+// A category of another user counts as missing, so nobody can use it or find out about it.
+async function categoryExists(categoryId, userId) {
   const category = await prisma.category.findUnique({
-    where: { id: categoryId },
+    where: { id: categoryId, userId },
     select: { id: true },
   });
 
@@ -126,6 +137,8 @@ function validateTaskBody(body, isCreating) {
       errors.push("description must be a string or null");
     } else if (body.description.trim().length > DESCRIPTION_MAX_LENGTH) {
       errors.push(`description must be ${DESCRIPTION_MAX_LENGTH} characters or fewer`);
+    } else if (checkNullCharacters(body.description, "description")) {
+      errors.push(checkNullCharacters(body.description, "description"));
     } else {
       const trimmedDescription = body.description.trim();
       taskData.description = trimmedDescription === "" ? null : trimmedDescription;
@@ -162,12 +175,14 @@ function validateTaskBody(body, isCreating) {
       taskData.dueDate = null;
     } else {
       const dueDate = parseDateTime(body.dueDate);
-      if (dueDate) {
-        taskData.dueDate = dueDate;
-      } else {
+      if (!dueDate) {
         errors.push(
           'dueDate must be an ISO date-time with timezone, for example "2026-12-25T10:30:00.000Z", or null'
         );
+      } else if (!isSupportedDueDate(dueDate)) {
+        errors.push("dueDate must be between 2000-01-01 and 2099-12-31 (India time)");
+      } else {
+        taskData.dueDate = dueDate;
       }
     }
   }
@@ -212,6 +227,11 @@ function validateTaskQuery(query) {
     errors.push(`search must be ${SEARCH_MAX_LENGTH} characters or fewer`);
   }
 
+  const searchError = checkNullCharacters(query.search || "", "search");
+  if (searchError) {
+    errors.push(searchError);
+  }
+
   if (query.status !== undefined && !TASK_STATUSES.includes(query.status)) {
     errors.push(`status must be one of: ${TASK_STATUSES.join(", ")}`);
   }
@@ -221,7 +241,11 @@ function validateTaskQuery(query) {
   }
 
   // "none" is a special value that means "tasks without a category".
-  if (query.categoryId !== undefined && query.categoryId !== "none" && !isValidUuid(query.categoryId)) {
+  if (
+    query.categoryId !== undefined &&
+    query.categoryId !== "none" &&
+    !isValidUuid(query.categoryId)
+  ) {
     errors.push('categoryId must be a valid ID or "none"');
   }
 
@@ -264,7 +288,8 @@ function buildViewCondition(view) {
 
 // Builds the Prisma "where" object from the (already validated) query parameters.
 // Each filter is added to a list, and a task must match ALL of them.
-function buildTaskWhere(query) {
+// The owner is always part of it, so a filter can never show tasks of another user.
+function buildTaskWhere(query, userId) {
   const conditions = [];
 
   if (query.search !== undefined && query.search.trim() !== "") {
@@ -297,7 +322,7 @@ function buildTaskWhere(query) {
     conditions.push(buildViewCondition(query.view));
   }
 
-  return { AND: conditions };
+  return { userId, AND: conditions };
 }
 
 // Builds the Prisma "orderBy" list from the (already validated) query parameters.
@@ -332,6 +357,8 @@ function buildTaskOrderBy(query) {
 
 // ------------------------------------------------------
 // CONTROLLERS
+// Every query contains "userId: req.user.id". A task of another user is therefore
+// never found, and the answer is the same as for a task that doesn't exist.
 // ------------------------------------------------------
 
 // GET /api/tasks
@@ -342,7 +369,7 @@ export async function getTasks(req, res) {
   }
 
   const tasks = await prisma.task.findMany({
-    where: buildTaskWhere(req.query),
+    where: buildTaskWhere(req.query, req.user.id),
     orderBy: buildTaskOrderBy(req.query),
     include: TASK_INCLUDE,
   });
@@ -362,7 +389,7 @@ export async function getTaskById(req, res) {
   }
 
   const task = await prisma.task.findUnique({
-    where: { id: taskId },
+    where: { id: taskId, userId: req.user.id },
     include: TASK_INCLUDE,
   });
 
@@ -380,9 +407,12 @@ export async function createTask(req, res) {
     return res.status(400).json({ success: false, message: "Validation failed", errors });
   }
 
-  if (taskData.categoryId && !(await categoryExists(taskData.categoryId))) {
+  if (taskData.categoryId && !(await categoryExists(taskData.categoryId, req.user.id))) {
     return res.status(400).json({ success: false, message: "Category not found" });
   }
+
+  // The owner always comes from the session, never from the request.
+  taskData.userId = req.user.id;
 
   // A task created as already COMPLETED gets its completion time right away.
   if (taskData.status === TaskStatus.COMPLETED) {
@@ -411,34 +441,31 @@ export async function updateTask(req, res) {
     return res.status(400).json({ success: false, message: "Validation failed", errors });
   }
 
-  const existingTask = await prisma.task.findUnique({ where: { id: taskId } });
+  const existingTask = await prisma.task.findUnique({
+    where: { id: taskId, userId: req.user.id },
+  });
   if (!existingTask) {
     return sendTaskNotFoundResponse(res);
   }
 
-  if (taskData.categoryId && !(await categoryExists(taskData.categoryId))) {
+  if (taskData.categoryId && !(await categoryExists(taskData.categoryId, req.user.id))) {
     return res.status(400).json({ success: false, message: "Category not found" });
   }
 
   // Keep completedAt in step with the status:
-  // - becoming COMPLETED  -> remember when it was completed
-  // - leaving COMPLETED   -> the task was reopened, so clear the completion time
-  // - no real change      -> leave completedAt as it is
-  if (taskData.status !== undefined) {
+  // - COMPLETED        -> the completion time (completing it again keeps the first time)
+  // - any other status -> no completion time
+  // Both are always saved together. Another request may have changed the task since we
+  // read it above, so we can't leave completedAt out when the status looks unchanged.
+  if (taskData.status === TaskStatus.COMPLETED) {
     const wasCompleted = existingTask.status === TaskStatus.COMPLETED;
-    const isNowCompleted = taskData.status === TaskStatus.COMPLETED;
-
-    if (isNowCompleted && !wasCompleted) {
-      taskData.completedAt = new Date();
-    }
-
-    if (!isNowCompleted && wasCompleted) {
-      taskData.completedAt = null;
-    }
+    taskData.completedAt = (wasCompleted && existingTask.completedAt) || new Date();
+  } else if (taskData.status !== undefined) {
+    taskData.completedAt = null;
   }
 
   const updatedTask = await prisma.task.update({
-    where: { id: taskId },
+    where: { id: taskId, userId: req.user.id },
     data: taskData,
     include: TASK_INCLUDE,
   });
@@ -454,7 +481,7 @@ export async function deleteTask(req, res) {
   }
 
   const existingTask = await prisma.task.findUnique({
-    where: { id: taskId },
+    where: { id: taskId, userId: req.user.id },
     select: { id: true },
   });
 
@@ -463,7 +490,7 @@ export async function deleteTask(req, res) {
   }
 
   // The database deletes this task's subtasks automatically (onDelete: Cascade).
-  await prisma.task.delete({ where: { id: taskId } });
+  await prisma.task.delete({ where: { id: taskId, userId: req.user.id } });
 
   res.status(200).json({
     success: true,

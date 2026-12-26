@@ -1,4 +1,4 @@
-import { addDaysToKey, getDateKey } from "./dateUtils.js";
+import { getDateKey } from "./dateUtils.js";
 
 // ------------------------------------------------------
 // OPTIONS (these match the enums in the backend schema)
@@ -18,34 +18,24 @@ export const PRIORITY_OPTIONS = [
   { value: "LOW", label: "Low" },
 ];
 
-// Each sort choice maps to the backend's sortBy and order query parameters.
 export const SORT_OPTIONS = [
-  { value: "newest", label: "Newest first", sortBy: "createdAt", order: "desc" },
-  { value: "oldest", label: "Oldest first", sortBy: "createdAt", order: "asc" },
-  { value: "dueDate", label: "Due date", sortBy: "dueDate", order: "asc" },
-  { value: "priority", label: "Priority", sortBy: "priority", order: "desc" },
+  { value: "dueTime", label: "Due time" },
+  { value: "priority", label: "Priority" },
+  { value: "recentlyAdded", label: "Recently added" },
 ];
 
-export const VIEW_TITLES = {
-  all: "All tasks",
-  today: "Today",
-  upcoming: "Upcoming",
-  starred: "Starred",
-  overdue: "Overdue",
-  completed: "Completed",
-};
-
+// Screen readers read the label, because a code like "#1C7ED6" says nothing.
 export const CATEGORY_COLORS = [
-  "#6366F1",
-  "#D9541A",
-  "#0E9F9A",
-  "#2F9E44",
-  "#C2410C",
-  "#D6336C",
-  "#AE3EC9",
-  "#1C7ED6",
-  "#E8A317",
-  "#64748B",
+  { value: "#1C7ED6", label: "Blue" },
+  { value: "#6C55C5", label: "Purple" },
+  { value: "#6366F1", label: "Indigo" },
+  { value: "#0E9F9A", label: "Teal" },
+  { value: "#2F9E44", label: "Green" },
+  { value: "#5C940D", label: "Olive" },
+  { value: "#D6336C", label: "Pink" },
+  { value: "#AE3EC9", label: "Magenta" },
+  { value: "#862E9C", label: "Plum" },
+  { value: "#64748B", label: "Gray" },
 ];
 
 // The backend's limits, repeated here so forms can warn before sending.
@@ -53,20 +43,9 @@ export const TITLE_MAX_LENGTH = 200;
 export const DESCRIPTION_MAX_LENGTH = 5000;
 export const CATEGORY_NAME_MAX_LENGTH = 50;
 
-export function getStatusLabel(status) {
-  const option = STATUS_OPTIONS.find((statusOption) => statusOption.value === status);
-  if (option) {
-    return option.label;
-  }
-  return status;
-}
-
 export function getPriorityLabel(priority) {
   const option = PRIORITY_OPTIONS.find((priorityOption) => priorityOption.value === priority);
-  if (option) {
-    return option.label;
-  }
-  return priority;
+  return option ? option.label : priority;
 }
 
 // ------------------------------------------------------
@@ -96,7 +75,18 @@ export function isTaskDueOn(task, dateKey) {
 export function getSubtaskProgress(task) {
   const total = task.subtasks.length;
   const completed = task.subtasks.filter((subtask) => subtask.isCompleted).length;
-  return { total, completed };
+  const percentage = total === 0 ? 0 : Math.round((completed / total) * 100);
+  return { total, completed, percentage };
+}
+
+// Progress for tasks due today: how many of them are done.
+export function getTodayProgress(tasks, now) {
+  const todayKey = getDateKey(now);
+  const tasksDueToday = tasks.filter((task) => isTaskDueOn(task, todayKey));
+  const total = tasksDueToday.length;
+  const completed = tasksDueToday.filter(isTaskCompleted).length;
+  const percentage = total === 0 ? 0 : Math.round((completed / total) * 100);
+  return { total, completed, percentage };
 }
 
 // Applies changes to a task on the screen before the server answers
@@ -110,133 +100,69 @@ export function applyTaskChanges(task, changes, categories) {
     updatedTask.category = category || null;
   }
 
-  if (changes.status === "COMPLETED" && !isTaskCompleted(task)) {
-    updatedTask.completedAt = new Date().toISOString();
-  }
-  if (changes.status !== undefined && changes.status !== "COMPLETED") {
-    updatedTask.completedAt = null;
-  }
-
   return updatedTask;
 }
 
 // ------------------------------------------------------
-// QUERIES AND COUNTS
+// SEARCHING AND SORTING
 // ------------------------------------------------------
 
-// Turns what the user picked on screen into query parameters for GET /api/tasks.
-export function buildTaskQueryParams(filters) {
-  const params = {};
+// Looks for the text in the title, description, category and subtasks.
+export function doesTaskMatchSearch(task, searchText) {
+  const textParts = [task.title, task.description || ""];
 
-  // These four views are calculated by the backend.
-  const backendViews = ["today", "upcoming", "overdue", "starred"];
-  if (backendViews.includes(filters.activeView)) {
-    params.view = filters.activeView;
+  if (task.category) {
+    textParts.push(task.category.name);
+  }
+  for (const subtask of task.subtasks) {
+    textParts.push(subtask.title);
   }
 
-  // The "Completed" view is a status filter. Otherwise use the status dropdown.
-  if (filters.activeView === "completed") {
-    params.status = "COMPLETED";
-  } else if (filters.statusFilter) {
-    params.status = filters.statusFilter;
-  }
-
-  if (filters.activeView === "category" && filters.activeCategoryId) {
-    params.categoryId = filters.activeCategoryId;
-  }
-
-  if (filters.priorityFilter) {
-    params.priority = filters.priorityFilter;
-  }
-
-  if (filters.searchText) {
-    params.search = filters.searchText;
-  }
-
-  const sortOption = SORT_OPTIONS.find((option) => option.value === filters.sortOption);
-  if (sortOption) {
-    params.sortBy = sortOption.sortBy;
-    params.order = sortOption.order;
-  }
-
-  return params;
+  return textParts.join(" ").toLowerCase().includes(searchText.trim().toLowerCase());
 }
 
-// Numbers shown next to each item in the sidebar.
-// Views count only tasks that still need doing; "Completed" counts finished ones.
-export function getSidebarCounts(allTasks, now) {
-  const todayKey = getDateKey(now);
-  const tomorrowKey = addDaysToKey(todayKey, 1);
+// The three compare functions below return a negative number when
+// task A should come before task B, which is what Array.sort() expects.
 
-  const counts = {
-    all: 0,
-    today: 0,
-    upcoming: 0,
-    starred: 0,
-    overdue: 0,
-    completed: 0,
-    byCategory: {},
-  };
-
-  for (const task of allTasks) {
-    if (isTaskCompleted(task)) {
-      counts.completed += 1;
-      continue;
-    }
-
-    counts.all += 1;
-
-    if (task.isStarred) {
-      counts.starred += 1;
-    }
-    if (isTaskOverdue(task, now)) {
-      counts.overdue += 1;
-    }
-    if (task.dueDate !== null) {
-      const dueKey = getDateKey(new Date(task.dueDate));
-      if (dueKey === todayKey) {
-        counts.today += 1;
-      }
-      // Date keys like "2026-12-25" sort correctly as plain text.
-      if (dueKey >= tomorrowKey) {
-        counts.upcoming += 1;
-      }
-    }
-    if (task.categoryId) {
-      const currentCount = counts.byCategory[task.categoryId] || 0;
-      counts.byCategory[task.categoryId] = currentCount + 1;
-    }
-  }
-
-  return counts;
+function compareNewestFirst(taskA, taskB) {
+  return new Date(taskB.createdAt) - new Date(taskA.createdAt);
 }
 
-// Progress for tasks due today: how many of them are done.
-export function getTodayProgress(allTasks, now) {
-  const todayKey = getDateKey(now);
-  const tasksDueToday = allTasks.filter((task) => isTaskDueOn(task, todayKey));
-  const completedToday = tasksDueToday.filter(isTaskCompleted).length;
-
-  let percentage = 0;
-  if (tasksDueToday.length > 0) {
-    percentage = Math.round((completedToday / tasksDueToday.length) * 100);
+function compareDueTime(taskA, taskB) {
+  if (taskA.dueDate === taskB.dueDate) {
+    return compareNewestFirst(taskA, taskB);
   }
-
-  return { total: tasksDueToday.length, completed: completedToday, percentage };
+  // Tasks without a due date go to the end.
+  if (taskA.dueDate === null) {
+    return 1;
+  }
+  if (taskB.dueDate === null) {
+    return -1;
+  }
+  return new Date(taskA.dueDate) - new Date(taskB.dueDate);
 }
 
-// How many unfinished tasks are due on each day: { "2026-12-25": 3, ... }
-export function countOpenTasksByDate(allTasks) {
-  const countsByDate = {};
+function comparePriority(taskA, taskB) {
+  const rankA = PRIORITY_OPTIONS.findIndex((option) => option.value === taskA.priority);
+  const rankB = PRIORITY_OPTIONS.findIndex((option) => option.value === taskB.priority);
 
-  for (const task of allTasks) {
-    if (task.dueDate === null || isTaskCompleted(task)) {
-      continue;
-    }
-    const dueKey = getDateKey(new Date(task.dueDate));
-    const currentCount = countsByDate[dueKey] || 0;
-    countsByDate[dueKey] = currentCount + 1;
+  if (rankA === rankB) {
+    return compareDueTime(taskA, taskB);
+  }
+  return rankA - rankB;
+}
+
+// Returns a sorted copy, so the original list in React state is never changed.
+export function sortTasks(tasks, sortOption) {
+  const sortedTasks = [...tasks];
+
+  if (sortOption === "priority") {
+    sortedTasks.sort(comparePriority);
+  } else if (sortOption === "recentlyAdded") {
+    sortedTasks.sort(compareNewestFirst);
+  } else {
+    sortedTasks.sort(compareDueTime);
   }
 
-  return countsByDate;
+  return sortedTasks;
 }

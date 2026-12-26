@@ -1,156 +1,173 @@
-import { useEffect, useRef } from "react";
-import { createPortal } from "react-dom";
-import { AnimatePresence, motion, useDragControls } from "motion/react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { X } from "lucide-react";
+import { useMediaQuery } from "../hooks/useMediaQuery.js";
 import "./Modal.css";
 
-// Dialogs can open on top of each other (for example "Delete?" over "Edit category").
-// This list remembers the open ones in order, so that:
-// - only the top dialog reacts to Escape
-// - page scrolling is locked while ANY dialog is open, and unlocked after the last one closes
-const openModalStack = [];
+const PHONE_MEDIA_QUERY = "(max-width: 600px)";
 
-// A dialog that appears in the center on desktop
-// and slides up as a bottom sheet on mobile.
-// The sheet can be closed by dragging its handle down.
+// Where the window starts before it slides into place.
+const CENTER_START = { opacity: 0, y: -8, scale: 0.98 };
+const PANEL_START = { opacity: 0, x: "12%" };
+const SHEET_START = { opacity: 0, y: "14%" };
+const VISIBLE = { opacity: 1, x: 0, y: 0, scale: 1 };
+
+// A window on top of the page.
+// variant "center": a small window in the middle.
+// variant "panel":  a tall panel on the right side.
+// On phones both become a sheet at the bottom of the screen.
+//
+// isCloseDisabled: true while something important is running, such as deleting.
+//
+// AnimatePresence keeps the window on screen until its closing animation is done.
 function Modal({
   isOpen,
   onClose,
   title,
+  headerExtra,
+  variant = "center",
+  isCloseDisabled = false,
   children,
-  isMobile,
-  size = "md",
-  showHeader = true,
 }) {
-  const dragControls = useDragControls();
-  const previouslyFocusedElement = useRef(null);
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <ModalWindow
+          key="modal-window"
+          onClose={onClose}
+          title={title}
+          headerExtra={headerExtra}
+          variant={variant}
+          isCloseDisabled={isCloseDisabled}
+        >
+          {children}
+        </ModalWindow>
+      )}
+    </AnimatePresence>
+  );
+}
 
-  // The parent creates a new onClose function on every render.
-  // Keeping the latest one in a ref lets the effect below run only when
-  // the dialog opens or closes, instead of after every render.
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  });
+function ModalWindow({ onClose, title, headerExtra, variant, isCloseDisabled, children }) {
+  const dialogRef = useRef(null);
+  const isPhone = useMediaQuery(PHONE_MEDIA_QUERY);
 
-  // While open: close on Escape, stop the page behind from scrolling,
-  // and return keyboard focus to where it was once the dialog closes.
+  // The browser's own <dialog> gives us important things for free:
+  // Tab stays inside the window, the page behind can't be clicked, and
+  // focus returns to the previous element after closing.
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    dialog.showModal();
+
+    // Mark a field with data-autofocus to start typing there immediately.
+    const firstField = dialog.querySelector("[data-autofocus]");
+    if (firstField) {
+      firstField.focus({ preventScroll: true });
+    }
+
+    return () => dialog.close();
+  }, []);
+
+  // Phones: when the on-screen keyboard opens, shrink the window to the
+  // part of the screen that is still visible, so no button hides behind it.
   useEffect(() => {
-    if (!isOpen) {
+    const dialog = dialogRef.current;
+    const viewport = window.visualViewport;
+    if (!viewport) {
       return undefined;
     }
 
-    previouslyFocusedElement.current = document.activeElement;
-
-    // A unique object that stands for this dialog in the stack.
-    const modalEntry = {};
-    openModalStack.push(modalEntry);
-    document.body.style.overflow = "hidden";
-
-    function handleKeyDown(event) {
-      const isTopModal = openModalStack[openModalStack.length - 1] === modalEntry;
-      if (event.key === "Escape" && isTopModal) {
-        onCloseRef.current();
+    function fitToVisibleArea() {
+      // Don't react when the user zooms in with two fingers.
+      if (viewport.scale > 1.01) {
+        return;
       }
+      dialog.style.top = `${viewport.offsetTop}px`;
+      dialog.style.height = `${viewport.height}px`;
     }
 
-    window.addEventListener("keydown", handleKeyDown);
-
+    viewport.addEventListener("resize", fitToVisibleArea);
+    viewport.addEventListener("scroll", fitToVisibleArea);
     return () => {
-      openModalStack.splice(openModalStack.indexOf(modalEntry), 1);
-      if (openModalStack.length === 0) {
-        document.body.style.overflow = "";
-      }
-      window.removeEventListener("keydown", handleKeyDown);
-      const elementToFocus = previouslyFocusedElement.current;
-      if (elementToFocus && typeof elementToFocus.focus === "function") {
-        elementToFocus.focus();
-      }
+      viewport.removeEventListener("resize", fitToVisibleArea);
+      viewport.removeEventListener("scroll", fitToVisibleArea);
     };
-  }, [isOpen]);
+  }, []);
 
-  // Close the bottom sheet when it is dragged down far or fast enough.
-  function handleDragEnd(event, info) {
-    if (info.offset.y > 120 || info.velocity.y > 600) {
+  // Every way for the user to close the window goes through this function.
+  function requestClose() {
+    if (!isCloseDisabled) {
       onClose();
     }
   }
 
-  let panelAnimation = {
-    initial: { opacity: 0, scale: 0.97, y: 8 },
-    animate: { opacity: 1, scale: 1, y: 0 },
-    exit: { opacity: 0, scale: 0.97, y: 8 },
-    transition: { duration: 0.18, ease: [0.22, 1, 0.36, 1] },
-  };
-
-  if (isMobile) {
-    panelAnimation = {
-      initial: { y: "100%" },
-      animate: { y: 0 },
-      exit: { y: "100%" },
-      transition: { type: "spring", damping: 34, stiffness: 380 },
-    };
+  // Escape: let React close the window, so the closing animation can play.
+  function handleCancel(event) {
+    event.preventDefault();
+    requestClose();
   }
 
-  return createPortal(
-    <AnimatePresence>
-      {isOpen && (
-        <div className={`modal-layer ${isMobile ? "modal-layer--sheet" : "modal-layer--center"}`}>
-          <motion.div
-            className="modal-backdrop"
-            onClick={onClose}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-          />
+  // Safety net: some browsers close the dialog themselves when Escape is pressed twice.
+  function handleNativeClose() {
+    const dialog = dialogRef.current;
+    if (!dialog || dialog.open) {
+      return;
+    }
+    if (isCloseDisabled) {
+      dialog.showModal();
+    } else {
+      onClose();
+    }
+  }
 
-          <motion.div
-            className={`modal modal--${size}`}
-            role="dialog"
-            aria-modal="true"
-            aria-label={title}
-            initial={panelAnimation.initial}
-            animate={panelAnimation.animate}
-            exit={panelAnimation.exit}
-            transition={panelAnimation.transition}
-            drag={isMobile ? "y" : false}
-            dragListener={false}
-            dragControls={dragControls}
-            dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={{ top: 0, bottom: 0.6 }}
-            onDragEnd={handleDragEnd}
+  let startPosition = CENTER_START;
+  if (isPhone) {
+    startPosition = SHEET_START;
+  } else if (variant === "panel") {
+    startPosition = PANEL_START;
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className={`modal modal--${variant}`}
+      aria-label={title}
+      onCancel={handleCancel}
+      onClose={handleNativeClose}
+    >
+      <motion.div
+        className="modal__backdrop"
+        onClick={requestClose}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.2 }}
+      />
+
+      <motion.div
+        className="modal__window"
+        initial={startPosition}
+        animate={VISIBLE}
+        exit={startPosition}
+        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+      >
+        <div className="modal__header">
+          <h2 className="modal__title">{title}</h2>
+          {headerExtra}
+          <button
+            type="button"
+            className="icon-button modal__close"
+            onClick={requestClose}
+            disabled={isCloseDisabled}
+            aria-label="Close"
+            title="Close (Esc)"
           >
-            {isMobile && (
-              <div
-                className="modal__handle-area"
-                onPointerDown={(event) => dragControls.start(event)}
-                aria-hidden="true"
-              >
-                <span className="modal__handle" />
-              </div>
-            )}
-
-            {showHeader && (
-              <div className="modal__header">
-                <h2 className="modal__title">{title}</h2>
-                <button
-                  type="button"
-                  className="icon-button"
-                  onClick={onClose}
-                  aria-label="Close"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-            )}
-
-            <div className="modal__body">{children}</div>
-          </motion.div>
+            <X size={20} aria-hidden="true" />
+          </button>
         </div>
-      )}
-    </AnimatePresence>,
-    document.body
+
+        {children}
+      </motion.div>
+    </dialog>
   );
 }
 

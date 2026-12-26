@@ -26,13 +26,19 @@ function sendSubtaskNotFoundResponse(res) {
   });
 }
 
-async function taskExists(taskId) {
+// A task of another user counts as missing.
+async function taskExists(taskId, userId) {
   const task = await prisma.task.findUnique({
-    where: { id: taskId },
+    where: { id: taskId, userId },
     select: { id: true },
   });
 
   return task !== null;
+}
+
+// A subtask has no owner of its own. It belongs to the owner of its task.
+function getOwnSubtaskWhere(subtaskId, userId) {
+  return { id: subtaskId, task: { userId } };
 }
 
 // Checks the request body for creating (isCreating = true) or updating a subtask.
@@ -87,7 +93,7 @@ export async function getSubtasksForTask(req, res) {
     return res.status(400).json({ success: false, message: "Invalid task ID" });
   }
 
-  if (!(await taskExists(taskId))) {
+  if (!(await taskExists(taskId, req.user.id))) {
     return res.status(404).json({ success: false, message: "Task not found" });
   }
 
@@ -115,7 +121,7 @@ export async function createSubtask(req, res) {
     return res.status(400).json({ success: false, message: "Validation failed", errors });
   }
 
-  if (!(await taskExists(taskId))) {
+  if (!(await taskExists(taskId, req.user.id))) {
     return res.status(404).json({ success: false, message: "Task not found" });
   }
 
@@ -142,15 +148,13 @@ export async function updateSubtask(req, res) {
     return res.status(400).json({ success: false, message: "Validation failed", errors });
   }
 
-  const existingSubtask = await prisma.subtask.findUnique({ where: { id: subtaskId } });
+  const where = getOwnSubtaskWhere(subtaskId, req.user.id);
+  const existingSubtask = await prisma.subtask.findUnique({ where });
   if (!existingSubtask) {
     return sendSubtaskNotFoundResponse(res);
   }
 
-  const updatedSubtask = await prisma.subtask.update({
-    where: { id: subtaskId },
-    data: subtaskData,
-  });
+  const updatedSubtask = await prisma.subtask.update({ where, data: subtaskData });
 
   res.status(200).json({ success: true, data: updatedSubtask });
 }
@@ -162,16 +166,14 @@ export async function deleteSubtask(req, res) {
     return res.status(400).json({ success: false, message: "Invalid subtask ID" });
   }
 
-  const existingSubtask = await prisma.subtask.findUnique({
-    where: { id: subtaskId },
-    select: { id: true },
-  });
+  const where = getOwnSubtaskWhere(subtaskId, req.user.id);
+  const existingSubtask = await prisma.subtask.findUnique({ where, select: { id: true } });
 
   if (!existingSubtask) {
     return sendSubtaskNotFoundResponse(res);
   }
 
-  await prisma.subtask.delete({ where: { id: subtaskId } });
+  await prisma.subtask.delete({ where });
 
   res.status(200).json({
     success: true,

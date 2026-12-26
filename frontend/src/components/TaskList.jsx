@@ -1,117 +1,104 @@
-import { useState } from "react";
 import { AnimatePresence } from "motion/react";
-import { ChevronDown, CircleCheckBig, RotateCw, WifiOff } from "lucide-react";
-import TaskRow from "./TaskRow.jsx";
+import { CheckCheck, RotateCw, SearchX, WifiOff } from "lucide-react";
 import EmptyState from "./EmptyState.jsx";
-import { isTaskCompleted } from "../utils/taskUtils.js";
+import TaskGroup from "./TaskGroup.jsx";
+import { TASK_GROUPS, getGroupLabel } from "../utils/taskGroups.js";
 import "./TaskList.css";
 
-// The list view. Unfinished tasks come first; finished ones sit in a
-// collapsible "Completed" group at the bottom, so the list stays focused.
+// Shows the groups of the current view, or a loading, error or empty message.
 function TaskList({
-  tasks,
-  isLoading,
-  error,
+  loadStatus,
+  loadError,
   onRetry,
-  emptyState,
-  groupCompleted,
+  tasksByGroup,
+  activeView,
+  isSearching,
+  collapsedGroups,
+  onToggleGroup,
   now,
-  selectedTaskId,
+  highlightedTaskId,
   onOpenTask,
   onToggleComplete,
-  onToggleStar,
 }) {
-  const [isCompletedGroupOpen, setIsCompletedGroupOpen] = useState(true);
-
-  if (isLoading) {
+  if (loadStatus === "loading") {
     return <TaskListSkeleton />;
   }
 
-  if (error) {
+  if (loadStatus === "error") {
     return (
       <EmptyState
         icon={WifiOff}
         tone="error"
         title="Couldn't load your tasks"
-        message={error}
+        message={loadError}
         action={{ label: "Try again", onClick: onRetry, icon: RotateCw }}
       />
     );
   }
 
-  if (tasks.length === 0) {
-    return <EmptyState {...emptyState} />;
-  }
+  // Keep the groups that belong to this view and contain at least one task.
+  const visibleGroups = TASK_GROUPS.filter((group) => {
+    const belongsToView = activeView === "all" || activeView === group.id;
+    return belongsToView && tasksByGroup[group.id].length > 0;
+  });
 
-  // Shared props for every row, so each <TaskRow> below stays short.
-  function renderRow(task) {
-    return (
-      <TaskRow
-        key={task.id}
-        task={task}
-        now={now}
-        isSelected={task.id === selectedTaskId}
-        onOpen={onOpenTask}
-        onToggleComplete={onToggleComplete}
-        onToggleStar={onToggleStar}
-      />
-    );
+  if (visibleGroups.length === 0) {
+    return <EmptyState {...getEmptyMessage(activeView, isSearching)} />;
   }
-
-  // In the "Completed" view everything is completed, so no grouping is needed.
-  if (!groupCompleted) {
-    return (
-      <ul className="task-list">
-        <AnimatePresence initial={false}>{tasks.map(renderRow)}</AnimatePresence>
-      </ul>
-    );
-  }
-
-  const openTasks = tasks.filter((task) => !isTaskCompleted(task));
-  const completedTasks = tasks.filter(isTaskCompleted);
 
   return (
-    <div className="task-list-groups">
-      {openTasks.length === 0 && (
-        <div className="task-list__all-done">
-          <CircleCheckBig size={16} aria-hidden="true" />
-          Everything here is done. Nice work.
-        </div>
-      )}
-
-      {openTasks.length > 0 && (
-        <ul className="task-list">
-          <AnimatePresence initial={false}>{openTasks.map(renderRow)}</AnimatePresence>
-        </ul>
-      )}
-
-      {completedTasks.length > 0 && (
-        <section className="task-list__completed">
-          <button
-            type="button"
-            className="task-list__group-toggle"
-            onClick={() => setIsCompletedGroupOpen(!isCompletedGroupOpen)}
-            aria-expanded={isCompletedGroupOpen}
-          >
-            <ChevronDown
-              size={15}
-              className="task-list__chevron"
-              data-open={isCompletedGroupOpen}
-              aria-hidden="true"
-            />
-            Completed
-            <span className="task-list__group-count">{completedTasks.length}</span>
-          </button>
-
-          {isCompletedGroupOpen && (
-            <ul className="task-list">
-              <AnimatePresence initial={false}>{completedTasks.map(renderRow)}</AnimatePresence>
-            </ul>
-          )}
-        </section>
-      )}
-    </div>
+    <AnimatePresence initial={false}>
+      {visibleGroups.map((group) => (
+        <TaskGroup
+          key={group.id}
+          group={group}
+          tasks={tasksByGroup[group.id]}
+          canCollapse={activeView === "all"}
+          isCollapsed={collapsedGroups[group.id] === true}
+          onToggleCollapse={onToggleGroup}
+          now={now}
+          highlightedTaskId={highlightedTaskId}
+          onOpenTask={onOpenTask}
+          onToggleComplete={onToggleComplete}
+        />
+      ))}
+    </AnimatePresence>
   );
+}
+
+function getEmptyMessage(activeView, isSearching) {
+  if (isSearching) {
+    return { icon: SearchX, title: "No matching tasks", message: "Try a different word." };
+  }
+  if (activeView === "all") {
+    return {
+      icon: CheckCheck,
+      title: "Your list is clear",
+      message: "Use Add task to write down your first one.",
+    };
+  }
+  if (activeView === "completed") {
+    return {
+      icon: CheckCheck,
+      title: "No completed tasks yet",
+      message: "Tick a task to see it here.",
+    };
+  }
+  if (activeView === "overdue") {
+    return { icon: CheckCheck, title: "Nothing is overdue", message: "You're all caught up." };
+  }
+  if (activeView === "noDate") {
+    return {
+      icon: CheckCheck,
+      title: "No tasks without a date",
+      message: "Everything has a due date.",
+    };
+  }
+  return {
+    icon: CheckCheck,
+    title: `Nothing here for ${getGroupLabel(activeView)}`,
+    message: "Use Add task to plan something.",
+  };
 }
 
 // Grey placeholder rows shown while tasks are loading.
@@ -119,19 +106,16 @@ function TaskListSkeleton() {
   const titleWidths = ["62%", "45%", "74%", "38%", "56%"];
 
   return (
-    <ul className="task-list" aria-busy="true" aria-label="Loading tasks">
+    <div className="task-skeleton" role="status">
+      <span className="visually-hidden">Loading tasks</span>
+      <span className="skeleton task-skeleton__heading" />
       {titleWidths.map((width) => (
-        <li key={width} className="task-row task-row--skeleton">
-          <div className="task-row__inner">
-            <span className="skeleton task-row__skeleton-check" />
-            <div className="task-row__skeleton-lines">
-              <span className="skeleton task-row__skeleton-title" style={{ width }} />
-              <span className="skeleton task-row__skeleton-meta" />
-            </div>
-          </div>
-        </li>
+        <div key={width} className="task-skeleton__row">
+          <span className="skeleton task-skeleton__circle" />
+          <span className="skeleton task-skeleton__title" style={{ width }} />
+        </div>
       ))}
-    </ul>
+    </div>
   );
 }
 

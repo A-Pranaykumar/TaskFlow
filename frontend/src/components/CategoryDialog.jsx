@@ -1,38 +1,39 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Check, LoaderCircle, Trash2 } from "lucide-react";
 import Modal from "./Modal.jsx";
+import { useIsMounted } from "../hooks/useIsMounted.js";
 import { CATEGORY_COLORS, CATEGORY_NAME_MAX_LENGTH } from "../utils/taskUtils.js";
 import "./CategoryDialog.css";
 
 // Create a new category, or edit / delete an existing one.
 // category is null when creating.
-function CategoryDialog({ isOpen, category, categories, onClose, onSave, onDelete, isMobile }) {
+function CategoryDialog({ isOpen, category, categories, onClose, onSave, onDelete }) {
   let title = "New category";
   if (category) {
     title = "Edit category";
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title} isMobile={isMobile} size="sm">
-      {isOpen && (
-        <CategoryForm
-          category={category}
-          categories={categories}
-          onClose={onClose}
-          onSave={onSave}
-          onDelete={onDelete}
-        />
-      )}
+    <Modal isOpen={isOpen} onClose={onClose} title={title}>
+      <CategoryForm
+        category={category}
+        categories={categories}
+        onClose={onClose}
+        onSave={onSave}
+        onDelete={onDelete}
+      />
     </Modal>
   );
 }
 
 function CategoryForm({ category, categories, onClose, onSave, onDelete }) {
   const [name, setName] = useState(category ? category.name : "");
-  const [color, setColor] = useState(category ? category.color : CATEGORY_COLORS[0]);
+  const [color, setColor] = useState(category ? category.color : CATEGORY_COLORS[0].value);
   const [nameError, setNameError] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const nameRef = useRef(null);
+  const isMountedRef = useIsMounted();
 
   function validateName() {
     const trimmedName = name.trim();
@@ -63,7 +64,11 @@ function CategoryForm({ category, categories, onClose, onSave, onDelete }) {
 
   async function handleSubmit(event) {
     event.preventDefault();
-    if (isSubmitting || !validateName()) {
+    if (isSubmitting) {
+      return;
+    }
+    if (!validateName()) {
+      nameRef.current.focus();
       return;
     }
 
@@ -72,14 +77,17 @@ function CategoryForm({ category, categories, onClose, onSave, onDelete }) {
 
     try {
       await onSave({ name: name.trim(), color: color.toUpperCase() });
-      onClose();
+      // Don't close a new window that was opened while this one was saving.
+      if (isMountedRef.current) {
+        onClose();
+      }
     } catch (error) {
       setSubmitError(error.message);
       setIsSubmitting(false);
     }
   }
 
-  const isCustomColor = !CATEGORY_COLORS.includes(color.toUpperCase());
+  const isCustomColor = !CATEGORY_COLORS.some((option) => option.value === color.toUpperCase());
 
   return (
     <form className="category-form" onSubmit={handleSubmit} noValidate>
@@ -89,8 +97,13 @@ function CategoryForm({ category, categories, onClose, onSave, onDelete }) {
             Name
           </label>
           <div className="category-form__name">
-            <span className="color-dot category-form__preview" style={{ background: color }} aria-hidden="true" />
+            <span
+              className="color-dot category-form__preview"
+              style={{ background: color }}
+              aria-hidden="true"
+            />
             <input
+              ref={nameRef}
               id="category-name"
               className="input category-form__name-input"
               value={name}
@@ -105,11 +118,11 @@ function CategoryForm({ category, categories, onClose, onSave, onDelete }) {
               aria-invalid={nameError !== ""}
               aria-describedby={nameError ? "category-name-error" : undefined}
               autoComplete="off"
-              autoFocus
+              data-autofocus
             />
           </div>
           {nameError && (
-            <p id="category-name-error" className="field-error">
+            <p id="category-name-error" className="field-error" role="alert">
               {nameError}
             </p>
           )}
@@ -118,17 +131,17 @@ function CategoryForm({ category, categories, onClose, onSave, onDelete }) {
         <fieldset className="category-form__colors">
           <legend className="field-label">Color</legend>
           <div className="category-form__swatches">
-            {CATEGORY_COLORS.map((swatchColor) => {
-              const isSelected = color.toUpperCase() === swatchColor;
+            {CATEGORY_COLORS.map((option) => {
+              const isSelected = color.toUpperCase() === option.value;
               return (
                 <button
-                  key={swatchColor}
+                  key={option.value}
                   type="button"
                   className="color-swatch"
-                  style={{ background: swatchColor }}
-                  aria-label={`Color ${swatchColor}`}
+                  style={{ background: option.value }}
+                  aria-label={option.label}
                   aria-pressed={isSelected}
-                  onClick={() => setColor(swatchColor)}
+                  onClick={() => setColor(option.value)}
                 >
                   {isSelected && <Check size={14} strokeWidth={3} aria-hidden="true" />}
                 </button>
@@ -146,7 +159,7 @@ function CategoryForm({ category, categories, onClose, onSave, onDelete }) {
                 type="color"
                 value={color.toLowerCase()}
                 onChange={(event) => setColor(event.target.value.toUpperCase())}
-                aria-label="Custom color"
+                aria-label={isCustomColor ? "Custom color, selected" : "Custom color"}
               />
               {isCustomColor && <Check size={14} strokeWidth={3} aria-hidden="true" />}
             </label>
@@ -154,7 +167,7 @@ function CategoryForm({ category, categories, onClose, onSave, onDelete }) {
         </fieldset>
 
         {submitError && (
-          <p className="category-form__error" role="alert">
+          <p className="error-message" role="alert">
             {submitError}
           </p>
         )}

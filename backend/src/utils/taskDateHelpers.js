@@ -28,6 +28,16 @@ export function getTodayRangeInKolkata(now = new Date()) {
   return { startOfToday, startOfTomorrow };
 }
 
+// The website supports due dates in the years 2000 to 2099, as seen in India
+// (see MIN_DATE_KEY and MAX_DATE_KEY in the frontend's dateUtils.js).
+const FIRST_DUE_DATE = new Date("2000-01-01T00:00:00+05:30");
+const FIRST_DATE_TOO_LATE = new Date("2100-01-01T00:00:00+05:30");
+
+// Compares exact moments, so it doesn't matter in which timezone the date was written.
+export function isSupportedDueDate(date) {
+  return date >= FIRST_DUE_DATE && date < FIRST_DATE_TOO_LATE;
+}
+
 // Prisma "where" condition for tasks that are due today (India time).
 export function getDueTodayCondition(now = new Date()) {
   const { startOfToday, startOfTomorrow } = getTodayRangeInKolkata(now);
