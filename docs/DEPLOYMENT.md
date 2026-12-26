@@ -71,6 +71,7 @@ Not recorded as verified:
 - whether the security headers reach every page and file of the preview
 - which Node.js 24 version Vercel used
 - editing and deleting tasks, themes and fonts in the preview
+- the Google login, which was added later and is **not deployed yet**
 - the frontend's behavior with a real 429 answer from the firewall
 
 ## Preview and production
@@ -144,13 +145,13 @@ Headers come from two places:
 
 | Answer | Set in | Main rules |
 | --- | --- | --- |
-| Website | `vercel.json` | Own scripts and connections only, no embedding in other sites, no camera, microphone or location |
+| Website | `vercel.json` | Own scripts and connections only, plus Google's sign-in, no embedding in other sites, no camera, microphone or location |
 | API | Helmet in `app.js` | Load nothing, no embedding in other sites |
 
 Practical consequences for the website:
 
 - Script code written directly in `index.html` is blocked. That is why the theme script is a separate file.
-- The website may only contact its own address. A `VITE_API_URL` on another address would be blocked.
+- The website may only contact its own address and Google's sign-in (`https://accounts.google.com/gsi/`). A `VITE_API_URL` on another address would be blocked.
 - The Vercel comment toolbar may be blocked on previews. TaskFlow does not need it.
 
 The local Vite dev server does not apply the website headers from `vercel.json`. Express still sends Helmet
@@ -166,6 +167,8 @@ repository, an issue or a screenshot.
 | Variable | Used by | Required | On Vercel |
 | --- | --- | --- | --- |
 | `DATABASE_URL` | Backend | Yes | Pooled Neon address, saved as a secret, different for Preview and Production |
+| `GOOGLE_CLIENT_ID` | Backend | Yes | The client ID of the Google OAuth client. The API does not start without it. |
+| `VITE_GOOGLE_CLIENT_ID` | Frontend | Yes | The same value. Vite copies it into the website during the build, so redeploy after a change. |
 | `CLIENT_URL` | Backend | No | Leave it out. Only needed if another website calls the API. |
 | `PORT` | Backend | No | Leave it out. Only used by the local server, default 5000. |
 | `VITE_API_URL` | Frontend | No | Leave it out. It is public and would conflict with the security headers. |
@@ -176,6 +179,14 @@ value is wrong, the API stops and names the variable in the log, without showing
 
 Local examples are in [backend/.env.example](../backend/.env.example) and
 [frontend/.env.example](../frontend/.env.example).
+
+### Google login
+
+In the Google Cloud Console, open the OAuth client and add the address of each deployment under **Authorized JavaScript origins**, for example
+`https://YOUR-PROJECT.vercel.app`. Google accepts no wildcards. Vercel creates a new address for every deployment, so use the **branch
+address** of the preview, which stays the same. The popup sign-in needs no redirect URI and no client secret.
+
+While the consent screen is in **Testing**, only the listed test users can sign in.
 
 ## Neon and database branches
 
@@ -213,9 +224,10 @@ Vercel Authentication asks visitors for a Vercel login before they reach the dep
 | Standard Protection | Protected | **Public** |
 | All Deployments (current) | Protected | Protected |
 
-Keep All Deployments until TaskFlow has its own login. Do not share bypass links or automation secrets, because they skip this protection.
+Keep All Deployments. The login of TaskFlow does not replace it before the [checklist](#production-readiness-checklist) is finished. Do not share bypass links or automation secrets, because they skip this protection.
 
-This is **not** a login of the application. TaskFlow does not know which person was let in, and everyone who gets in sees the same tasks.
+This is **not** the login of the application. After Vercel's login, every person also signs in to TaskFlow with Google and sees only their own
+tasks.
 
 ## Firewall and rate limiting
 
@@ -246,7 +258,8 @@ There is no limiter in Express. A counter in memory would not be reliable, becau
 
 1. Run the backend build to generate Prisma Client. Run both test suites, then the frontend lint and build.
 2. Check that no secret is part of the change.
-3. Check whether the change needs a migration.
+3. Check whether the change needs a migration. The Google login does: follow
+   [Preparing a database for the login](DATABASE.md#preparing-a-database-for-the-login) before deploying it.
 4. Check that the Preview `DATABASE_URL` secret covers the intended Git branch and points to the preview database.
    In Vercel, create a **Preview** deployment for the branch or use its automatic build. Confirm the commit ID.
 5. Read the build log. The backend must run `prisma generate`, and Node.js 24 must be used.
@@ -261,7 +274,12 @@ There is no limiter in Express. A counter in memory would not be reliable, becau
 
 **After signing in**
 
-- [ ] `/api/health` answers with `"database": "connected"`.
+- [ ] `/api/health` answers with `"database": "connected"`, and `/api/tasks` returns 401.
+- [ ] Signing in with a personal Gmail account works, and a reload keeps the session.
+- [ ] The cookie `__Host-taskflow_session` is marked HttpOnly, Secure and SameSite=Strict in the developer tools.
+- [ ] A company account is refused with a clear message.
+- [ ] A second Gmail account sees none of the first account's tasks and categories.
+- [ ] Signing out shows the login page, also after a reload.
 - [ ] A test task can be added, edited, completed, reopened and deleted.
 - [ ] The change is in the **expected** Neon branch, and in no other.
 - [ ] Light and dark mode work, and the fonts look right.
@@ -277,6 +295,10 @@ There is no limiter in Express. A counter in memory would not be reliable, becau
 | --- | --- | --- |
 | "Please check the environment variables" in the log | A variable is missing or wrong | Correct the named variable and redeploy |
 | Health check returns 503 | Wrong address, or the database is not reachable | Check the variable for this environment and the Neon status |
+| "The given origin is not allowed" in the console, or an empty button | The address is missing in the Google client | Add the exact address under Authorized JavaScript origins. Changes can take some minutes. |
+| "VITE_GOOGLE_CLIENT_ID is missing" on the login page | The variable was not set during the build | Set it and redeploy |
+| Google's window closes, then "could not confirm this sign-in" | Different client IDs in frontend and backend | Use the same value for both variables |
+| Health check works, signing in returns 500 | The ownership migration has not been run | See [Preparing a database](DATABASE.md#preparing-a-database-for-the-login) |
 | Health check works, tasks return 500 | The tables may be missing or different | Read the log and compare the schema. Do not reset the database. |
 | `/api` paths show the website | Rewrite order is wrong | Compare with [Request rewrites](#request-rewrites) |
 | The generated Prisma files are not found | `prisma generate` did not run | Check the backend build log |
@@ -302,9 +324,10 @@ No rollback or database restore has been practised yet.
 
 **Must be finished before a public release**
 
-- [ ] Login in the application
-- [ ] Server-side ownership checks for tasks, subtasks, categories and dashboard counts, tested with two users
-- [ ] A tested plan for existing tasks without an owner
+- [x] Login in the application, and ownership checks in every query (tested with fakes)
+- [ ] The same checked in a real preview with two Google accounts
+- [ ] The [ownership migration](DATABASE.md#preparing-a-database-for-the-login) practised and run
+- [ ] Existing tasks without an owner [assigned](DATABASE.md#existing-records-without-an-owner)
 - [ ] Firewall action changed from Log to 429, and tested
 - [ ] Migration history checked on the production branch
 - [ ] Backup and restore checked and practised

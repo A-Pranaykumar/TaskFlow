@@ -89,9 +89,10 @@ function sendTaskNotFoundResponse(res) {
   });
 }
 
-async function categoryExists(categoryId) {
+// A category of another user counts as missing, so nobody can use it or find out about it.
+async function categoryExists(categoryId, userId) {
   const category = await prisma.category.findUnique({
-    where: { id: categoryId },
+    where: { id: categoryId, userId },
     select: { id: true },
   });
 
@@ -287,7 +288,8 @@ function buildViewCondition(view) {
 
 // Builds the Prisma "where" object from the (already validated) query parameters.
 // Each filter is added to a list, and a task must match ALL of them.
-function buildTaskWhere(query) {
+// The owner is always part of it, so a filter can never show tasks of another user.
+function buildTaskWhere(query, userId) {
   const conditions = [];
 
   if (query.search !== undefined && query.search.trim() !== "") {
@@ -320,7 +322,7 @@ function buildTaskWhere(query) {
     conditions.push(buildViewCondition(query.view));
   }
 
-  return { AND: conditions };
+  return { userId, AND: conditions };
 }
 
 // Builds the Prisma "orderBy" list from the (already validated) query parameters.
@@ -355,6 +357,8 @@ function buildTaskOrderBy(query) {
 
 // ------------------------------------------------------
 // CONTROLLERS
+// Every query contains "userId: req.user.id". A task of another user is therefore
+// never found, and the answer is the same as for a task that doesn't exist.
 // ------------------------------------------------------
 
 // GET /api/tasks
@@ -365,7 +369,7 @@ export async function getTasks(req, res) {
   }
 
   const tasks = await prisma.task.findMany({
-    where: buildTaskWhere(req.query),
+    where: buildTaskWhere(req.query, req.user.id),
     orderBy: buildTaskOrderBy(req.query),
     include: TASK_INCLUDE,
   });
@@ -385,7 +389,7 @@ export async function getTaskById(req, res) {
   }
 
   const task = await prisma.task.findUnique({
-    where: { id: taskId },
+    where: { id: taskId, userId: req.user.id },
     include: TASK_INCLUDE,
   });
 
@@ -403,9 +407,12 @@ export async function createTask(req, res) {
     return res.status(400).json({ success: false, message: "Validation failed", errors });
   }
 
-  if (taskData.categoryId && !(await categoryExists(taskData.categoryId))) {
+  if (taskData.categoryId && !(await categoryExists(taskData.categoryId, req.user.id))) {
     return res.status(400).json({ success: false, message: "Category not found" });
   }
+
+  // The owner always comes from the session, never from the request.
+  taskData.userId = req.user.id;
 
   // A task created as already COMPLETED gets its completion time right away.
   if (taskData.status === TaskStatus.COMPLETED) {
@@ -434,12 +441,14 @@ export async function updateTask(req, res) {
     return res.status(400).json({ success: false, message: "Validation failed", errors });
   }
 
-  const existingTask = await prisma.task.findUnique({ where: { id: taskId } });
+  const existingTask = await prisma.task.findUnique({
+    where: { id: taskId, userId: req.user.id },
+  });
   if (!existingTask) {
     return sendTaskNotFoundResponse(res);
   }
 
-  if (taskData.categoryId && !(await categoryExists(taskData.categoryId))) {
+  if (taskData.categoryId && !(await categoryExists(taskData.categoryId, req.user.id))) {
     return res.status(400).json({ success: false, message: "Category not found" });
   }
 
@@ -456,7 +465,7 @@ export async function updateTask(req, res) {
   }
 
   const updatedTask = await prisma.task.update({
-    where: { id: taskId },
+    where: { id: taskId, userId: req.user.id },
     data: taskData,
     include: TASK_INCLUDE,
   });
@@ -472,7 +481,7 @@ export async function deleteTask(req, res) {
   }
 
   const existingTask = await prisma.task.findUnique({
-    where: { id: taskId },
+    where: { id: taskId, userId: req.user.id },
     select: { id: true },
   });
 
@@ -481,7 +490,7 @@ export async function deleteTask(req, res) {
   }
 
   // The database deletes this task's subtasks automatically (onDelete: Cascade).
-  await prisma.task.delete({ where: { id: taskId } });
+  await prisma.task.delete({ where: { id: taskId, userId: req.user.id } });
 
   res.status(200).json({
     success: true,

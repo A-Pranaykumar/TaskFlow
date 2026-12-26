@@ -1,14 +1,23 @@
 import { describe, expect, test } from "vitest";
-import { readSettings } from "../../src/config/settings.js";
+import { readSettings as readAllSettings } from "../../src/config/settings.js";
 
 // Invented addresses. Names ending in ".invalid" never exist on the internet.
 const DATABASE_URL = "postgresql://user:secret-password@database.invalid/taskflow";
+const GOOGLE_CLIENT_ID = "123-abc.apps.googleusercontent.com";
+
+// Every test starts with a valid client ID.
+function readSettings(env) {
+  return readAllSettings({ GOOGLE_CLIENT_ID, ...env });
+}
+
 const production = { NODE_ENV: "production", DATABASE_URL };
 
 describe("during development", () => {
-  test("only DATABASE_URL is needed", () => {
+  test("only DATABASE_URL and GOOGLE_CLIENT_ID are needed", () => {
     expect(readSettings({ DATABASE_URL })).toEqual({
       port: 5000,
+      isProduction: false,
+      googleClientId: GOOGLE_CLIENT_ID,
       allowedOrigins: ["http://localhost:5173"],
       database: {
         connectionString: DATABASE_URL,
@@ -31,7 +40,11 @@ describe("in production", () => {
     ["a Vercel production deployment", { VERCEL_ENV: "production" }],
     ["a Vercel preview", { VERCEL_ENV: "preview" }],
   ])("%s never falls back to localhost", (description, env) => {
-    expect(readSettings({ ...env, DATABASE_URL }).allowedOrigins).toEqual([]);
+    expect(readSettings({ ...env, DATABASE_URL })).toMatchObject({
+      allowedOrigins: [],
+      // Cookies then need HTTPS.
+      isProduction: true,
+    });
   });
 
   test.each([
@@ -53,6 +66,15 @@ describe("in production", () => {
     }
   );
 });
+
+test.each([undefined, "", "123-abc", "https://example.com"])(
+  "rejects the Google client ID %s",
+  (clientId) => {
+    expect(() => readSettings({ DATABASE_URL, GOOGLE_CLIENT_ID: clientId })).toThrow(
+      "GOOGLE_CLIENT_ID must be set and end with .apps.googleusercontent.com"
+    );
+  }
+);
 
 describe("CLIENT_URL", () => {
   test("can list several addresses, with or without a slash at the end", () => {

@@ -6,8 +6,8 @@ the date, puts the task in the right group and saves your changes automatically.
 It is a full-stack JavaScript project with a React frontend, an Express API and a PostgreSQL database. It is also a software engineering
 learning project, so its [design decisions](docs/ARCHITECTURE.md#engineering-decisions-and-trade-offs) are documented.
 
-> **Status:** in development. A protected preview is deployed. There is no public release, and TaskFlow has **no login yet**. Do not make it
-> publicly available. See [Status](#status).
+> **Status:** in development. A protected preview is deployed. There is no public release. The Google login and private task
+> lists are implemented, but **not deployed or tested with a real database yet**. See [Status](#status).
 
 ## Why TaskFlow
 
@@ -113,12 +113,15 @@ cd backend
 npm ci
 ```
 
-If `backend/.env` is missing, copy `backend/.env.example` to it. Set `DATABASE_URL` to your development database.
+If `backend/.env` is missing, copy `backend/.env.example` to it. Set `DATABASE_URL` to your development database, and
+`GOOGLE_CLIENT_ID` to the client ID of a Google OAuth client of the type "Web application". In the Google Cloud Console, this client needs the
+authorized JavaScript origins `http://localhost` and `http://localhost:5173`.
 For a new, empty Neon database, start with its direct connection string for the migration in step 3.
 The placeholders below illustrate the format.
 
 ```text
 DATABASE_URL="postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require"
+GOOGLE_CLIENT_ID="YOUR-CLIENT-ID.apps.googleusercontent.com"
 ```
 
 Never commit this file. Then create the Prisma Client:
@@ -153,7 +156,8 @@ Open `http://localhost:5000/api/health`. It should show `"database":"connected"`
 
 ### 5. Start the frontend
 
-In a second terminal, start at the repository root.
+Copy `frontend/.env.example` to `frontend/.env` and set `VITE_GOOGLE_CLIENT_ID` to the same client ID as in the backend. Then, in a second
+terminal, start at the repository root.
 
 ```bash
 cd frontend
@@ -161,13 +165,16 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:5173`. The frontend needs no `.env` file.
+Open `http://localhost:5173` and sign in with a personal Google account that ends with `@gmail.com`. Use `localhost`, not `127.0.0.1`,
+because Google only accepts the addresses you entered.
 
 ### Environment variables
 
 | Variable | Where | Required | Default for local work |
 | --- | --- | --- | --- |
 | `DATABASE_URL` | Backend | Yes | None |
+| `GOOGLE_CLIENT_ID` | Backend | Yes | None |
+| `VITE_GOOGLE_CLIENT_ID` | Frontend | Yes, for signing in | None |
 | `CLIENT_URL` | Backend | No | `http://localhost:5173` |
 | `PORT` | Backend | No | `5000` |
 | `VITE_API_URL` | Frontend | No | `http://localhost:5000/api` |
@@ -210,7 +217,7 @@ All 666 tests passed. They use a fake database and fake network answers, so they
 | Features listed above | Implemented |
 | Protected Vercel preview with its own database branch | Deployed and checked |
 | Firewall rate limit | Observes only (Log). Blocking with 429 is pending. |
-| Login and personal task lists | Not implemented |
+| Google login and private task lists | Implemented and tested with fakes. Not deployed yet. |
 | Production release | Not done |
 
 There is no public demo.
@@ -234,7 +241,7 @@ New here? Read Features, then Architecture, then Database.
 
 ## Known limitations
 
-- No login and no task owner. Everyone with access shares one list.
+- Only personal `@gmail.com` accounts can sign in. Users cannot delete their account themselves.
 - All times are India time.
 - All tasks are loaded at once.
 - Changes from another tab or device appear only after a reload.
@@ -243,7 +250,7 @@ New here? Read Features, then Architecture, then Database.
 
 ## Future improvements
 
-**Needed before a public release:** login, task ownership, firewall blocking with 429, and a tested backup and migration process.
+**Needed before a public release:** the database migration and a check of the login in a preview, firewall blocking with 429, and a tested backup and migration process.
 
 **Useful later:** browser tests, pagination and a time zone per user.
 

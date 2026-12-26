@@ -3,6 +3,7 @@ import { render, screen, waitFor, waitForElementToBeRemoved } from "@testing-lib
 import userEvent from "@testing-library/user-event";
 import App from "../../src/App.jsx";
 import { mockApi } from "./mockApi.js";
+import { TEST_USER } from "./testData.js";
 
 // Answers for loading, changing and deleting the given tasks.
 function createAnswers(tasks, categories) {
@@ -48,7 +49,7 @@ export async function renderApp({ tasks = [], categories = [], answers = {} } = 
   mockApi({ ...createAnswers(tasks, categories), ...answers });
 
   const user = userEvent.setup();
-  const { unmount } = render(createElement(App));
+  const { unmount } = render(createElement(App, { user: TEST_USER }));
   await waitForElementToBeRemoved(() => screen.queryByText("Loading tasks"));
 
   return { user, unmount };

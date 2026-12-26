@@ -25,11 +25,15 @@ function createModelMock(modelName) {
     count: createDatabaseMethod(`${modelName}.count`),
     create: createDatabaseMethod(`${modelName}.create`),
     update: createDatabaseMethod(`${modelName}.update`),
+    upsert: createDatabaseMethod(`${modelName}.upsert`),
     delete: createDatabaseMethod(`${modelName}.delete`),
+    deleteMany: createDatabaseMethod(`${modelName}.deleteMany`),
   };
 }
 
 export const prismaMock = {
+  user: createModelMock("user"),
+  session: createModelMock("session"),
   task: createModelMock("task"),
   category: createModelMock("category"),
   subtask: createModelMock("subtask"),

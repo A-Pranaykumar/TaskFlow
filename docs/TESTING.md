@@ -272,6 +272,8 @@ One test must never influence another, and no test may reach a real system.
 | Page, browser storage and the 429 waiting time are cleared | [frontend setup.js](../frontend/tests/setup.js) |
 | Vite reads no `.env` file (`envDir: false`) | Both `vitest.config.js` files |
 | `dotenv` is replaced, so the real `backend/.env` is not loaded | [backend setup.js](../backend/tests/setup.js) |
+| Google's keys are replaced by a test key, so tokens are checked without a network | [googleToken.js](../backend/tests/helpers/googleToken.js) |
+| Google's sign-in script is replaced by a fake button | [mockGoogle.js](../frontend/tests/helpers/mockGoogle.js) |
 | `DATABASE_URL` is a dummy address on port 1 | [backend/vitest.config.js](../backend/vitest.config.js) |
 | The tests stop if the address is not this dummy | [backend setup.js](../backend/tests/setup.js) |
 | The API address ends in `.invalid`, which never exists | [frontend/vitest.config.js](../frontend/vitest.config.js) |
@@ -288,7 +290,7 @@ These protections overlap on purpose. If one is removed by accident, the others 
 | Browser layout | Sizes, overlaps, colors, fonts, scrolling | Manual QA |
 | Mobile | Touch, on-screen keyboard, safe areas | Real phones |
 | Real network | Slow or changing connections | Browser developer tools |
-| Login and ownership | The features do not exist yet | Not applicable |
+| Google login | Google's real button, popup and tokens, and real cookies | Local app or preview, with two Google accounts |
 | Production infrastructure | Vercel routing, headers, firewall, cold starts | Preview deployment |
 | Load | Many users or many tasks | Not tested |
 
@@ -301,6 +303,14 @@ such as Playwright.
 ## Manual QA checklist
 
 Use test data only. Never test with the production database.
+
+**Login**
+
+- [ ] Sign in, reload the page, and sign out.
+- [ ] Sign in with a second Google account. It must not see the tasks and categories of the first one.
+- [ ] Try a company account. The login page must explain why it is refused.
+- [ ] Open a task, delete the session cookie in the developer tools, and type a description. The login page appears. After signing in with
+  the same account, the text must be saved.
 
 **Desktop**
 

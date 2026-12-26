@@ -7,6 +7,10 @@ All examples use Friday, 25 December 2026, 12:00 in India as "now".
 
 ## Contents
 
+**Account**
+
+- [Signing in and out](#signing-in-and-out)
+
 **Working with tasks**
 
 - [Creating a task](#creating-a-task)
@@ -50,6 +54,25 @@ All examples use Friday, 25 December 2026, 12:00 in India as "now".
 
 - [Known limitations](#known-limitations)
 - [Not implemented yet](#not-implemented-yet)
+
+## Account
+
+### Signing in and out
+
+- The login page shows Google's own **Continue with Google** button. There is no password and no registration: the first login creates the
+  account.
+- Only personal Google accounts that end with `@gmail.com` are accepted. Company accounts get an explanation.
+- Every user has a private list of tasks and categories. Nobody else sees them.
+- A login lasts 30 days in the same browser, also after a reload.
+- The round button in the top right corner shows the user's initials. Its menu contains the name, the email address and **Sign out**. If something
+  is not saved yet, TaskFlow asks first.
+- When the login ends while the app is open, the login page appears. Unsaved edits are kept and saved after signing in again with the **same**
+  account. With another account they are discarded.
+- Tasks from before the login existed belong to nobody and are hidden until the project owner
+  [assigns them](DATABASE.md#existing-records-without-an-owner).
+
+**Source:** [AuthGate.jsx](../frontend/src/components/AuthGate.jsx), [LoginScreen.jsx](../frontend/src/components/LoginScreen.jsx),
+[AppHeader.jsx](../frontend/src/components/AppHeader.jsx)
 
 ## Working with tasks
 
@@ -497,7 +520,7 @@ claimed.
 
 ## Known limitations
 
-- There is no login. Everyone with access shares one list.
+- Only personal Google accounts that end with `@gmail.com` can sign in.
 - Every time is India time.
 - Date-only tasks use 23:59, as explained [above](#date-only-tasks-and-2359).
 - Tasks changed in another tab or device appear only after a reload.
@@ -511,7 +534,7 @@ These are **ideas**, not existing features:
 
 | Idea | State |
 | --- | --- |
-| Login and personal task lists | Planned |
+| Deleting your own account, or signing out other devices | Not planned in the repository |
 | Blocking with HTTP 429 in the firewall | Planned. Monitoring is active. |
 | Time zone per user | Mentioned in the code as a later change |
 | Pagination | Known need for long lists |

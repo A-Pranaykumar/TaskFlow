@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import request from "supertest";
+import request from "../helpers/request.js";
 import app from "../../src/app.js";
 import { prismaMock } from "../helpers/prismaMock.js";
+import { USER_ID } from "../helpers/testData.js";
 
 const NOW = new Date("2026-12-25T12:00:00+05:30");
 
@@ -54,20 +55,21 @@ describe("GET /api/dashboard/stats", () => {
     expect(response.body.data.completionPercentage).toBe(0);
   });
 
-  test("counts with the right conditions", async () => {
+  test("counts only tasks of the signed-in user, with the right conditions", async () => {
     mockCounts({ total: 0, completed: 0, pending: 0, inProgress: 0, overdue: 0, today: 0 });
 
     await request(app).get("/api/dashboard/stats");
 
     expect(prismaMock.task.count.mock.calls).toEqual([
-      [],
-      [{ where: { status: "COMPLETED" } }],
-      [{ where: { status: "PENDING" } }],
-      [{ where: { status: "IN_PROGRESS" } }],
-      [{ where: { dueDate: { lt: NOW }, status: { not: "COMPLETED" } } }],
+      [{ where: { userId: USER_ID } }],
+      [{ where: { userId: USER_ID, status: "COMPLETED" } }],
+      [{ where: { userId: USER_ID, status: "PENDING" } }],
+      [{ where: { userId: USER_ID, status: "IN_PROGRESS" } }],
+      [{ where: { userId: USER_ID, dueDate: { lt: NOW }, status: { not: "COMPLETED" } } }],
       [
         {
           where: {
+            userId: USER_ID,
             dueDate: {
               gte: new Date("2026-12-25T00:00:00+05:30"),
               lt: new Date("2026-12-26T00:00:00+05:30"),

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import request from "supertest";
+import request from "../helpers/request.js";
 import app from "../../src/app.js";
 import { prismaMock } from "../helpers/prismaMock.js";
-import { SUBTASK_ID, TASK_ID, makeSubtask } from "../helpers/testData.js";
+import { SUBTASK_ID, TASK_ID, USER_ID, makeSubtask } from "../helpers/testData.js";
 
 const LIST_URL = `/api/tasks/${TASK_ID}/subtasks`;
 const SUBTASK_URL = `/api/subtasks/${SUBTASK_ID}`;
@@ -111,7 +111,7 @@ describe("PATCH /api/subtasks/:id", () => {
     expect(response.status).toBe(200);
     expect(response.body.data).toMatchObject(changes);
     expect(prismaMock.subtask.update).toHaveBeenCalledWith({
-      where: { id: SUBTASK_ID },
+      where: { id: SUBTASK_ID, task: { userId: USER_ID } },
       data: changes,
     });
   });
@@ -143,7 +143,9 @@ describe("DELETE /api/subtasks/:id", () => {
 
     expect(response.status).toBe(200);
     expect(response.body.data).toEqual({ id: SUBTASK_ID });
-    expect(prismaMock.subtask.delete).toHaveBeenCalledWith({ where: { id: SUBTASK_ID } });
+    expect(prismaMock.subtask.delete).toHaveBeenCalledWith({
+      where: { id: SUBTASK_ID, task: { userId: USER_ID } },
+    });
   });
 });
 

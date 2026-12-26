@@ -10,7 +10,7 @@ import {
   strangeAnswer,
 } from "../helpers/mockApi.js";
 import { renderApp } from "../helpers/renderApp.js";
-import { makeTask } from "../helpers/testData.js";
+import { TEST_USER, makeTask } from "../helpers/testData.js";
 
 const CREATE_TASK = "POST /tasks";
 
@@ -176,7 +176,7 @@ describe("when we can't know if the task was added", () => {
         await vi.advanceTimersByTimeAsync(milliseconds);
       });
     }
-    render(<App />);
+    render(<App user={TEST_USER} />);
     await passTime(10);
 
     fireEvent.click(screen.getByRole("button", { name: "Add task" }));

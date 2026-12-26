@@ -24,6 +24,7 @@ export default defineConfig({
     // SAFETY: a dummy address. Names ending in ".invalid" never exist on the internet.
     env: {
       VITE_API_URL: "http://taskflow-test.invalid/api",
+      VITE_GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com",
     },
 
     coverage: {

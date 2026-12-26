@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import * as api from "../api/api.js";
 import { applyTaskChanges } from "../utils/taskUtils.js";
+import { useIsMounted } from "./useIsMounted.js";
 import { useLeaveWarning } from "./useLeaveWarning.js";
 
 // How long the "Saved" message stays visible.
@@ -38,7 +39,10 @@ async function waitForDeletion(deletion) {
 //    requests, not signed in, an unreadable answer), it stays in "unsavedChanges",
 //    so the user can retry it.
 // 4. If our backend refuses it, the task goes back to its last confirmed version.
-export function useTaskData() {
+//
+// signInCount goes up when the user signs in again after the session has ended.
+export function useTaskData(signInCount = 1) {
+  const isMountedRef = useIsMounted();
   const [tasks, setTasks] = useState([]);
   const [categories, setCategories] = useState([]);
 
@@ -83,6 +87,12 @@ export function useTaskData() {
   // ------------------------------------------------------
   // LOADING
   // ------------------------------------------------------
+
+  // After signing in again, save the edits that had to wait. (The first time there are none.)
+  const saveWaitingEdits = useEffectEvent(() => retryFailedSaves());
+  useEffect(() => {
+    saveWaitingEdits();
+  }, [signInCount]);
 
   useEffect(() => {
     // Ignore the answer if the component is gone or a newer load has started.
@@ -132,7 +142,7 @@ export function useTaskData() {
     return () => {
       isCancelled = true;
     };
-  }, [loadCounter]);
+  }, [loadCounter, signInCount]);
 
   function retryLoading() {
     setLoadStatus("loading");
@@ -152,6 +162,11 @@ export function useTaskData() {
   // Every request that changes something on the server goes through this function,
   // so we know when a list that is being loaded may already be outdated.
   async function trackWrite(sendRequest) {
+    // After signing out, a waiting change must not be sent with the login of the next user.
+    if (!isMountedRef.current) {
+      throw new Error("The app was closed before this change was sent.");
+    }
+
     startedWritesRef.current += 1;
     runningWritesRef.current += 1;
 
@@ -563,6 +578,7 @@ export function useTaskData() {
     refusedMessage,
     clearRefusedMessage: () => setRefusedMessage(""),
     refusalCounts,
+    hasUnsavedWork,
     rateLimitMessage,
     accessMessage,
     saveTaskChanges,

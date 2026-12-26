@@ -75,14 +75,28 @@ describe("security headers of the website", () => {
     expect(headers).toMatchObject({
       "X-Content-Type-Options": "nosniff",
       "X-Frame-Options": "DENY",
-      "Referrer-Policy": "no-referrer",
+      // Google's sign-in needs the address of the website, and its popup must reach the page.
+      "Referrer-Policy": "strict-origin-when-cross-origin",
+      "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
     });
     expect(headers["Content-Security-Policy"]).toContain("frame-ancestors 'none'");
-    expect(headers["Content-Security-Policy"]).toContain("connect-src 'self'");
+  });
+
+  test("allow Google's sign-in, and no other website", () => {
+    const policy = headers["Content-Security-Policy"];
+    expect(policy).toContain("connect-src 'self' https://accounts.google.com/gsi/;");
+    expect(policy).toContain("frame-src https://accounts.google.com/gsi/;");
+
+    for (const address of policy.match(/https?:\S+/g)) {
+      expect(address).toMatch(/^https:\/\/accounts\.google\.com\/gsi\//);
+    }
+    expect(policy).not.toMatch(/\*|'unsafe-eval'/);
   });
 
   test("allow only script files, so index.html contains no script code", () => {
-    expect(headers["Content-Security-Policy"]).toContain("script-src 'self';");
+    expect(headers["Content-Security-Policy"]).toContain(
+      "script-src 'self' https://accounts.google.com/gsi/client;"
+    );
 
     const page = readProjectFile("frontend/index.html");
     const scripts = [...page.matchAll(/<script([^>]*)>([^<]*)<\/script>/g)];

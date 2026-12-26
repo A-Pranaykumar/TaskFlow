@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import request from "supertest";
+import request from "../helpers/request.js";
 import app from "../../src/app.js";
 import { prismaMock } from "../helpers/prismaMock.js";
-import { CATEGORY_ID, makeCategory, makePrismaError } from "../helpers/testData.js";
+import { CATEGORY_ID, USER_ID, makeCategory, makePrismaError } from "../helpers/testData.js";
 
 const DUPLICATE_MESSAGE = "A category with this name already exists";
 
@@ -56,7 +56,9 @@ describe("POST /api/categories", () => {
     expect(response.body.data).toMatchObject({ name: "Home", color: "#ABCDEF", taskCount: 0 });
     expect(prismaMock.category.create.mock.calls[0][0].data).toEqual({
       name: "Home",
+      nameKey: "home",
       color: "#ABCDEF",
+      userId: USER_ID,
     });
   });
 
@@ -67,18 +69,22 @@ describe("POST /api/categories", () => {
     const response = await request(app).post("/api/categories").send({ name: "Work" });
 
     expect(response.status).toBe(201);
-    expect(prismaMock.category.create.mock.calls[0][0].data).toEqual({ name: "Work" });
+    expect(prismaMock.category.create.mock.calls[0][0].data).toEqual({
+      name: "Work",
+      nameKey: "work",
+      userId: USER_ID,
+    });
   });
 
   test("rejects a name that exists already, ignoring upper and lower case", async () => {
     prismaMock.category.findFirst.mockResolvedValue(makeCategory({ name: "Work" }));
 
-    const response = await request(app).post("/api/categories").send({ name: "work" });
+    const response = await request(app).post("/api/categories").send({ name: "WORK" });
 
     expect(response.status).toBe(409);
     expect(response.body).toEqual({ success: false, message: DUPLICATE_MESSAGE });
     expect(prismaMock.category.findFirst).toHaveBeenCalledWith({
-      where: { name: { equals: "work", mode: "insensitive" } },
+      where: { userId: USER_ID, nameKey: "work" },
     });
     expect(prismaMock.category.create).not.toHaveBeenCalled();
   });
@@ -131,7 +137,7 @@ describe("PATCH /api/categories/:id", () => {
     expect(response.status).toBe(200);
     expect(response.body.data.name).toBe("WORK");
     expect(prismaMock.category.findFirst).toHaveBeenCalledWith({
-      where: { name: { equals: "WORK", mode: "insensitive" }, id: { not: CATEGORY_ID } },
+      where: { userId: USER_ID, nameKey: "work", id: { not: CATEGORY_ID } },
     });
   });
 
@@ -178,7 +184,9 @@ describe("DELETE /api/categories/:id", () => {
 
     expect(response.status).toBe(200);
     expect(response.body.data).toEqual({ id: CATEGORY_ID, uncategorizedTaskCount: 4 });
-    expect(prismaMock.category.delete).toHaveBeenCalledWith({ where: { id: CATEGORY_ID } });
+    expect(prismaMock.category.delete).toHaveBeenCalledWith({
+      where: { id: CATEGORY_ID, userId: USER_ID },
+    });
   });
 });
 

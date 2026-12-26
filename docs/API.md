@@ -27,19 +27,23 @@ code. All IDs and data in the examples are invented.
 | Format | JSON in both directions |
 | Largest request body | 100 KB |
 | API version | No version in the path |
-| Login | **None in the application** |
+| Login | Google account, then a session cookie |
 
 **Same origin when deployed.** The website and the API share one address, so the browser needs no cross-origin
 permission. See [Deployment](DEPLOYMENT.md#request-rewrites).
 
-**No login.** The API does not know who sends a request. Anyone who can reach it can read, change and delete every
-task. The deployed preview is protected by Vercel Authentication, which is outside the application. See
-[SECURITY.md](../SECURITY.md).
+**Login needed.** Every route except `/api/health` and `/api/auth/*` returns 401 without a valid session. A user only
+sees their own records. A record of another user gives the same 404 as a record that does not exist. The owner always comes
+from the session: a `userId` in the body is refused as an unknown field. See [Signing in](#signing-in).
 
 ## Endpoint summary
 
 | Method | Path | Purpose | Used by the current UI |
 | --- | --- | --- | --- |
+| GET | `/api/auth/nonce` | Start a login | Yes |
+| POST | `/api/auth/google` | Sign in with a Google ID token | Yes |
+| GET | `/api/auth/me` | Get the signed-in user | Yes |
+| POST | `/api/auth/logout` | Sign out | Yes |
 | GET | `/api/tasks` | List tasks, with optional filters | Yes, without filters |
 | GET | `/api/tasks/:id` | Get one task | No |
 | POST | `/api/tasks` | Create a task | Yes |
@@ -56,10 +60,16 @@ task. The deployed preview is protected by Vercel Authentication, which is outsi
 | GET | `/api/dashboard/stats` | Count tasks | No |
 | GET | `/api/health` | Check the server and the database | No |
 
-Unmatched application routes return 404 with `"Route not found"`. CORS middleware can answer a browser's
+Unmatched application routes return 404 with `"Route not found"`, or 401 when nobody is signed in. CORS middleware can answer a browser's
 `OPTIONS` preflight request before it reaches the controller.
 
 ## Request and response format
+
+Send the header `X-TaskFlow-Request: 1` with every POST, PATCH and DELETE request. Without it, the answer is 403. Other
+websites cannot add this header, which [protects against forged requests](../SECURITY.md#forged-requests).
+
+The optional header `X-TaskFlow-User` names the user whose tasks the page shows. If somebody else is signed in by now, for
+example in another tab, the answer is 401. It is only compared and never decides who the user is.
 
 Send `Content-Type: application/json` with every body. Without it, Express does not read the body, and the
 answer is 400.
@@ -98,12 +108,14 @@ General rules:
 | 200 | Success |
 | 201 | Created |
 | 400 | Invalid input, invalid JSON, invalid ID, or a related record that does not exist |
-| 404 | The record or route does not exist |
-| 409 | A category with this name already exists |
+| 401 | Nobody is signed in, the session has ended, or Google's token is not valid |
+| 403 | The Google account is not allowed, or the request did not come from the TaskFlow website |
+| 404 | The record or route does not exist, or the record belongs to another user |
+| 409 | You already have a category with this name |
 | 413 | The body is larger than 100 KB |
 | 415 | The body uses an unknown text encoding |
 | 500 | Unexpected error. Details appear only in the server log. |
-| 503 | Health check only: the database cannot be reached |
+| 503 | Health check: the database cannot be reached. Login: Google's public keys cannot be loaded. |
 
 These errors can happen on any endpoint, so they are not repeated below:
 
@@ -116,6 +128,47 @@ These errors can happen on any endpoint, so they are not repeated below:
 | Unexpected or database error | 500 | `Something went wrong on the server` |
 
 They are created in [errorHandler.js](../backend/src/middleware/errorHandler.js).
+
+## Signing in
+
+Files: [authRoutes.js](../backend/src/routes/authRoutes.js),
+[authController.js](../backend/src/controllers/authController.js),
+[requireUser.js](../backend/src/middleware/requireUser.js),
+[auth.test.js](../backend/tests/routes/auth.test.js).
+
+### GET /api/auth/nonce
+
+Returns a random value for the next login and stores it in a cookie for one hour. Google writes it into the ID token.
+
+```json
+{ "success": true, "data": { "nonce": "RANDOM-VALUE" } }
+```
+
+### POST /api/auth/google
+
+Body: `{ "credential": "ID-TOKEN-FROM-GOOGLE" }`. The first login creates the user. The answer sets the session cookie.
+
+```json
+{
+  "success": true,
+  "data": { "id": "44444444-4444-4444-8444-444444444444", "email": "asha@gmail.com", "name": "Asha" }
+}
+```
+
+| Situation | Code |
+| --- | --- |
+| `credential` is missing or not a text | 400 |
+| Wrong signature, client ID, issuer or nonce, or the token has expired | 401 |
+| The address is not verified, does not end with `@gmail.com`, or belongs to a company account | 403 |
+| Google's public keys cannot be loaded | 503 |
+
+### GET /api/auth/me
+
+Returns the signed-in user in the same format, or 401.
+
+### POST /api/auth/logout
+
+Deletes the session and its cookie. Also returns 200 when nobody is signed in.
 
 ## Tasks
 
@@ -583,7 +636,7 @@ The frontend is already prepared for a 429 answer. See
 | --- | --- | --- |
 | Created by | Express controllers and `errorHandler.js` | Vercel, before Express runs |
 | Format | JSON with `success`. Most errors include `message`. The health check has its own format. | Not guaranteed. It can be JSON, HTML or text. |
-| Examples | 400, 404, 409, 413, 415, 500, 503 | Login page, 429, 403, platform timeouts |
+| Examples | 400, 401, 403, 404, 409, 413, 415, 500, 503 | Login page, 429, 403, platform timeouts |
 | Visible in the backend log | Unexpected errors are | No, look in the Vercel dashboard |
 
 A client must therefore not assume that every error contains JSON.

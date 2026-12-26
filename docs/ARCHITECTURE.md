@@ -8,6 +8,7 @@ the design. All diagrams show the **current** implementation unless a heading sa
 - [Overview](#overview)
 - [Frontend](#frontend)
 - [Backend](#backend)
+- [Signing in](#signing-in)
 - [The journey of a new task](#the-journey-of-a-new-task)
 - [Saving edits with useTaskData](#saving-edits-with-usetaskdata)
 - [HTTP 429 recovery](#http-429-recovery)
@@ -50,7 +51,9 @@ The browser never talks to the database. It only knows the HTTP API described in
 ```mermaid
 flowchart TD
     main["main.jsx"] --> EB["ErrorBoundary"]
-    EB --> App["App"]
+    EB --> Gate["AuthGate"]
+    Gate --> Login["LoginScreen"]
+    Gate --> App["App"]
 
     App --> Header["AppHeader"]
     App --> Banner["TodayBanner"]
@@ -58,7 +61,7 @@ flowchart TD
     App --> List["TaskList"]
     App --> Dialogs["Dialogs, all built on Modal"]
 
-    Header --> D1["Dropdown: sort and theme"]
+    Header --> D1["Dropdown: sort, theme and account"]
     Toolbar --> D2["Dropdown: More views"]
     Toolbar --> Search["SearchBar"]
     Toolbar --> Notice["Notice"]
@@ -75,7 +78,7 @@ flowchart TD
     Details --> Sub["SubtaskList"]
 ```
 
-**In simple English:** an arrow means "renders". `App` owns the page. The header, banner, toolbar and list are always
+**In simple English:** an arrow means "renders". `AuthGate` shows the login page or the app. `App` owns the page. The header, banner, toolbar and list are always
 there. The dialogs appear on top when needed. `SubtaskList` uses `Checkbox` as well, which is left out to keep the
 picture small.
 
@@ -85,7 +88,9 @@ picture small.
 | --- | --- |
 | `App` | Holds page state and connects user actions to the data hook |
 | `ErrorBoundary` | Shows a reload message when a component crashes while rendering |
-| `AppHeader` | Search button, sort menu, theme menu |
+| `AuthGate` | Asks who is signed in, and shows the login page, the app or both on top of each other |
+| `LoginScreen` | Google's button, loading state and error messages |
+| `AppHeader` | Search button, sort menu, theme menu, account menu |
 | `TodayBanner` | Today's date and progress |
 | `ViewToolbar` | View buttons, the More menu and Add task |
 | `SearchBar`, `Notice` | Search field, and messages with actions such as Undo |
@@ -147,7 +152,8 @@ The base address is chosen in this order: `VITE_API_URL`, then `http://localhost
 | [routes](../backend/src/routes) | Connect a method and path to a controller |
 | [controllers](../backend/src/controllers) | Check the request, use the database, send the answer |
 | [middleware/errorHandler.js](../backend/src/middleware/errorHandler.js) | Turns errors into safe answers |
-| [utils](../backend/src/utils) | Validators, and date rules for India time |
+| [middleware/csrfProtection.js](../backend/src/middleware/csrfProtection.js), [middleware/requireUser.js](../backend/src/middleware/requireUser.js) | Refuse forged requests and requests without a login |
+| [utils](../backend/src/utils) | Validators, date rules for India time, cookies, sessions and the check of Google's token |
 | [config](../backend/src/config) | Checked settings, and the shared Prisma Client |
 
 Separating `app.js` from `server.js` lets the tests and Vercel import the app without opening a port.
@@ -158,8 +164,12 @@ Separating `app.js` from `server.js` lets the tests and Vercel import the app wi
 flowchart TD
     Req["HTTP request"] --> Helmet["helmet: security headers"]
     Helmet --> Cors["cors: allowed websites"]
-    Cors --> Json["express.json: read the body, max 100 KB"]
-    Json --> Router{"Does a route match?"}
+    Cors --> Csrf{"csrfProtection: from our website?"}
+    Csrf -- "No" --> Forged["403"]
+    Csrf -- "Yes" --> Json["express.json: read the body, max 100 KB"]
+    Json --> User{"requireUser: valid session?"}
+    User -- "No" --> SignIn["401"]
+    User -- "Yes" --> Router{"Does a route match?"}
     Router -- "No" --> NotFound["notFoundHandler: 404"]
     Router -- "Yes" --> Validate{"Controller: is the input valid?"}
     Validate -- "No" --> Bad["400 with error messages"]
@@ -170,7 +180,7 @@ flowchart TD
     Prisma -. "database error" .-> EH
 ```
 
-The diagram follows a typical API request. Invalid JSON can fail before routing. Checking whether a related
+The diagram follows a typical API request. The health check and the login routes come before `requireUser`, so they work without a session. Invalid JSON can fail before routing. Checking whether a related
 record exists requires a database query. Dotted arrows show errors. Express 5 forwards errors from async controllers to `errorHandler`
 automatically, so the controllers need no repeated `try/catch`. The health check is the exception: it catches its own
 error to return 503.
@@ -182,6 +192,7 @@ because Express looks for it after the place where the error happened.
 
 | Controller | Handles |
 | --- | --- |
+| [authController](../backend/src/controllers/authController.js) | Signing in and out |
 | [taskController](../backend/src/controllers/taskController.js) | Tasks, filters, sorting, `completedAt` |
 | [subtaskController](../backend/src/controllers/subtaskController.js) | Subtasks of a task |
 | [categoryController](../backend/src/controllers/categoryController.js) | Categories, duplicate names, task counts |
@@ -189,8 +200,8 @@ because Express looks for it after the place where the error happened.
 | [healthController](../backend/src/controllers/healthController.js) | Server and database check |
 
 There is no separate service layer. The controllers contain validation, rules and database calls. This is easy to
-follow at the current size. When the rules grow, for example with ownership checks, moving them into services would
-avoid repetition.
+follow at the current size. Every query contains the ID of the signed-in user. When the rules grow, moving them into
+services would avoid repetition.
 
 ### Validation strategy
 
@@ -211,6 +222,42 @@ it, and with it one pool of connections. Creating a client per request would qui
 
 Connecting may take 10 seconds, and so may each query. When stopped, the local server finishes running requests and
 then closes the connections, for at most 10 seconds.
+
+## Signing in
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Page as LoginScreen
+    participant Google
+    participant API as Express
+    participant DB as PostgreSQL
+
+    Page->>API: GET /api/auth/nonce
+    API-->>Page: Random value, also stored in a cookie
+    User->>Google: Continue with Google, choose an account
+    Google-->>Page: ID token that contains the random value
+    Page->>API: POST /api/auth/google with the ID token
+    API->>API: Check signature, client ID, expiry, nonce and @gmail.com
+    API->>DB: Find or create the user, save the hash of a new session token
+    API-->>Page: User, and the session token in an HttpOnly cookie
+    Page->>API: GET /api/tasks, the browser adds the cookie
+    API->>DB: Find the session, then only this user's tasks
+    API-->>Page: Tasks
+```
+
+**In simple English:** Google confirms who the user is with a signed note, the ID token. The backend checks the note once and then hands
+out its own entry ticket, the session cookie. From then on, the ticket alone decides whose tasks are loaded.
+
+[AuthGate.jsx](../frontend/src/components/AuthGate.jsx) handles what happens afterwards:
+
+| Situation | What happens |
+| --- | --- |
+| Reload | `GET /api/auth/me` finds the user again |
+| The session ends | The login page covers the app, which stays in memory with all unsaved edits |
+| The same user signs in again | The app loads its data again and sends the waiting edits |
+| Another user signs in | React builds a new app (`key={user.id}`). Everything of the previous user is gone, and waiting changes are not sent. |
+| Another tab switches the account | The old tab names its user in `X-TaskFlow-User`. The backend answers 401, and the tab shows the login page. |
 
 ## The journey of a new task
 
@@ -373,7 +420,7 @@ again pointless, so it goes back to the last saved version and explains why. In 
 | No answer within 15 seconds | Temporary | Keep, offer Retry, load the list again |
 | 429 | Temporary | Keep, offer Retry, explain the waiting time |
 | 408, 500 or higher | Temporary | Keep, offer Retry |
-| 401 | Not signed in | Keep, offer Retry, ask the user to sign in |
+| 401 | Not signed in | Keep, show the login page, send again after signing in with the same account |
 | 403 | Not allowed | Keep, offer Retry, explain. Never sent again automatically. |
 | Success status, but HTML, broken JSON or missing data | Uncertain | Keep, offer Retry, load the list again |
 | Another 4xx without the JSON format of the backend | Unknown | Keep, offer Retry |
@@ -381,7 +428,7 @@ again pointless, so it goes back to the last saved version and explains why. In 
 
 Further details:
 
-- **Retry is always manual.** A new edit to the same task also sends the kept edit.
+- **Retry is always manual**, except after signing in again. A new edit to the same task also sends the kept edit.
 - **Newer edits win.** If the same field changed twice, the newest value is kept.
 - **Rollback is partial.** Only the refused edit is undone. Newer edits that are still waiting stay on screen.
 - **Timeouts and unreadable answers are uncertain.** The server may have saved the change. That is why the list is loaded again.
@@ -464,9 +511,9 @@ See [DEPLOYMENT.md](DEPLOYMENT.md#environment-variables) for the full list.
 | Boundary | Protection today |
 | --- | --- |
 | Internet to deployment | Vercel Authentication, outside the application |
-| Browser to API | Input validation, body limit, CORS, security headers |
+| Browser to API | Session cookie, protection against forged requests, input validation, body limit, CORS, security headers |
 | API to database | Secret connection string, parameterised queries by Prisma, and encryption when the address contains `sslmode=require`, as in the example file. The code does not enforce it. |
-| User to user | **None.** There is no login and no task owner. |
+| User to user | Every query contains the owner from the session |
 
 See [SECURITY.md](../SECURITY.md) for details.
 
@@ -488,7 +535,6 @@ What limits growth:
 | Text search has no index | Slower API search on large tables | A PostgreSQL text index |
 | Each backend instance has its own pool | Many instances need many connections | Neon's pooled address, as `.env.example` recommends, and limits per instance |
 | No live updates | A second tab shows old data until it reloads | Reload when the tab becomes active |
-| One shared list | Not usable for several people | Login and task ownership |
 
 No load test has been done, so no maximum number of users or tasks is known.
 
@@ -616,9 +662,10 @@ The Express app itself does not depend on Vercel. `npm start` runs it as a norma
 - **Problem:** tests with a real database are slower and could damage real data.
 - **Current approach:** backend tests replace the Prisma Client with a fake one.
 - **Benefits:** fast, repeatable and safe. Rare errors are easy to simulate.
-- **Limitations:** SQL, constraints, migrations and timeouts are **not** tested.
+- **Limitations:** SQL, constraints, migrations and timeouts are **not** tested. The ownership tests check the conditions of each query, not
+  the database's answer.
 - **Alternatives:** a temporary PostgreSQL container or a separate Neon branch for tests.
-- **Reconsider when:** before login and ownership are added, because ownership errors would expose private data.
+- **Reconsider when:** other people start to use TaskFlow, because ownership errors would expose private data.
 
 See [TESTING.md](TESTING.md#what-the-tests-cannot-prove) for the consequences.
 

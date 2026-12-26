@@ -1,6 +1,6 @@
 // How the API protects itself against wrong or harmful requests.
 import { afterEach, describe, expect, test, vi } from "vitest";
-import request from "supertest";
+import request from "../helpers/request.js";
 import app, { createApp } from "../../src/app.js";
 import { prismaMock } from "../helpers/prismaMock.js";
 import { CATEGORY_ID, SUBTASK_ID, TASK_ID } from "../helpers/testData.js";
@@ -132,9 +132,8 @@ describe("null characters", () => {
     ["post", `/api/tasks/${TASK_ID}/subtasks`, "title"],
     ["patch", `/api/subtasks/${SUBTASK_ID}`, "title"],
   ])("%s %s rejects them in %s", async (method, path, field) => {
-    const response = await request(app)
-      [method](path)
-      .send({ [field]: "Buy\0milk" });
+    const client = request(app);
+    const response = await client[method](path).send({ [field]: "Buy\0milk" });
 
     expect(response.status).toBe(400);
     expect(response.body).toEqual({

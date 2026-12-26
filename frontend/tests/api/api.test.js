@@ -66,6 +66,71 @@ describe("every function sends the right request and returns the data", () => {
   });
 });
 
+describe("the login", () => {
+  const user = { id: "user-1", name: "Asha", email: "asha@gmail.com" };
+
+  function getHeaders() {
+    return window.fetch.mock.lastCall[1].headers;
+  }
+
+  test("every request sends the cookie, and names the user after signing in", async () => {
+    mockApi({ "GET /tasks": [] });
+
+    await api.fetchTasks("");
+    expect(window.fetch.mock.lastCall[1].credentials).toBe("include");
+    expect(getHeaders()).toEqual({ "X-TaskFlow-Request": "1" });
+
+    api.setSession(user);
+    await api.fetchTasks("");
+    expect(getHeaders()).toEqual({ "X-TaskFlow-Request": "1", "X-TaskFlow-User": "user-1" });
+
+    api.setSession(null);
+    await api.fetchTasks("");
+    expect(getHeaders()).not.toHaveProperty("X-TaskFlow-User");
+  });
+
+  test("only a 401 answer of our own backend ends the session", async () => {
+    const onSignedOut = vi.fn();
+    api.setSession(user, onSignedOut);
+
+    // For example the login page that Vercel shows in front of a preview.
+    mockApi({ "GET /tasks": () => strangeAnswer(401) });
+    await expect(api.fetchTasks("")).rejects.toMatchObject({ isSignedOut: false });
+    mockApi({ "GET /tasks": () => apiError(403, "Not allowed") });
+    await expect(api.fetchTasks("")).rejects.toMatchObject({ isSignedOut: false });
+    expect(onSignedOut).not.toHaveBeenCalled();
+
+    mockApi({ "GET /tasks": () => apiError(401, "Please sign in") });
+    await expect(api.fetchTasks("")).rejects.toThrow("Your session has ended. Sign in again");
+    expect(onSignedOut).toHaveBeenCalledOnce();
+  });
+
+  test("a late answer to an earlier login doesn't end the new one", async () => {
+    const answer = Promise.withResolvers();
+    const onSignedOut = vi.fn();
+    mockApi({ "GET /tasks": () => answer.promise });
+
+    api.setSession(user, onSignedOut);
+    const oldRequest = api.fetchTasks("");
+    api.setSession(user, onSignedOut);
+    answer.resolve(apiError(401, "Please sign in"));
+
+    await expect(oldRequest).rejects.toMatchObject({ isSignedOut: true });
+    expect(onSignedOut).not.toHaveBeenCalled();
+  });
+
+  test("the current user is null without a login, but other problems are errors", async () => {
+    mockApi({ "GET /auth/me": user });
+    await expect(api.fetchCurrentUser()).resolves.toEqual(user);
+
+    mockApi({ "GET /auth/me": () => apiError(401, "Please sign in") });
+    await expect(api.fetchCurrentUser()).resolves.toBeNull();
+
+    mockApi({ "GET /auth/me": failToConnect });
+    await expect(api.fetchCurrentUser()).rejects.toThrow("Can't reach the server");
+  });
+});
+
 test.each([
   ["a custom address", "https://api.example.com/api", true, "https://api.example.com/api"],
   ["the local backend during development", undefined, true, "http://localhost:5000/api"],

@@ -46,6 +46,67 @@ async function expectToFail(action, message) {
 }
 
 // ------------------------------------------------------
+// ANOTHER LOGIN
+// ------------------------------------------------------
+
+test("signing in again loads the data and saves edits that had to wait", async () => {
+  let isSignedIn = false;
+  const loadTasks = vi.fn(() => [makeTask()]);
+  mockApi({
+    "GET /tasks": loadTasks,
+    "GET /categories": [],
+    [SAVE_TASK]: (changes) => {
+      return isSignedIn ? makeTask(changes) : apiError(401, "Please sign in");
+    },
+  });
+  const { result, rerender } = renderHook(({ count }) => useTaskData(count), {
+    initialProps: { count: 1 },
+  });
+  await passTime();
+  expect(loadTasks).toHaveBeenCalledOnce();
+
+  act(() => result.current.saveTaskChanges("task-1", { title: "New title" }));
+  await passTime();
+  expect(result.current.saveStatuses["task-1"]).toBe("error");
+  expect(result.current.hasUnsavedWork).toBe(true);
+
+  isSignedIn = true;
+  rerender({ count: 2 });
+  await passTime();
+
+  expect(getRequestBodies(SAVE_TASK)).toEqual([{ title: "New title" }, { title: "New title" }]);
+  expect(result.current.saveStatuses["task-1"]).toBe("saved");
+  expect(result.current.hasUnsavedWork).toBe(false);
+  expect(loadTasks.mock.calls.length).toBeGreaterThan(1);
+});
+
+test("nothing that is still waiting is sent after the app was closed", async () => {
+  const firstTick = Promise.withResolvers();
+  const subtask = makeSubtask();
+  const task = makeTask({ subtasks: [subtask] });
+  const { result, unmount } = await loadHook({
+    tasks: [task],
+    answers: { "PATCH /subtasks/subtask-1": () => firstTick.promise },
+  });
+
+  // One delayed edit, one tick on its way, and one tick behind it.
+  act(() => result.current.saveTaskChanges("task-1", { title: "Private" }, 600));
+  const ticks = [];
+  act(() => {
+    ticks.push(result.current.toggleSubtask("task-1", subtask).catch((error) => error));
+    ticks.push(result.current.toggleSubtask("task-1", subtask).catch((error) => error));
+  });
+  await passTime();
+  unmount();
+  firstTick.resolve({ ...subtask, isCompleted: true });
+  await passTime(5000);
+
+  expect(getRequestBodies(SAVE_TASK)).toEqual([]);
+  expect(getRequestBodies("PATCH /subtasks/subtask-1")).toHaveLength(1);
+  expect(await ticks[1]).toBeInstanceOf(Error);
+});
+
+// ------------------------------------------------------
 // LOADING
 // ------------------------------------------------------
 

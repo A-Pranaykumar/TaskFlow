@@ -26,7 +26,7 @@ export class ApiError extends Error {
     message,
     status,
     details,
-    { isTimeout = false, isRefused = false, isUncertain = false } = {}
+    { isTimeout = false, isRefused = false, isUncertain = false, isSignedOut = false } = {}
   ) {
     super(message);
     this.name = "ApiError";
@@ -38,6 +38,8 @@ export class ApiError extends Error {
     this.isRefused = isRefused;
     // true when we don't know if the server still did what we asked.
     this.isUncertain = isUncertain;
+    // true only when our own backend says that nobody (or somebody else) is signed in.
+    this.isSignedOut = isSignedOut;
   }
 }
 
@@ -73,14 +75,18 @@ function createAnswerError(method, status, payload) {
     isFromBackend && status >= 400 && status < 500 && !NOT_A_REFUSAL.includes(status);
   // 504 means that a server in between stopped waiting for our backend.
   const isUncertain = status === 504 || (isSuccessStatus && !isFromBackend);
+  const isSignedOut = isFromBackend && status === 401;
 
   let message = `Request failed (${status})`;
   let details = [];
 
-  if (status === 401) {
+  if (isSignedOut) {
+    message = "Your session has ended. Sign in again, then try again.";
+  } else if (status === 401) {
+    // The hosting platform can protect a preview with its own login.
     message =
       "You are not signed in, or your session has ended. Sign in again in another tab, then try again.";
-  } else if (status === 403) {
+  } else if (status === 403 && !isFromBackend) {
     message = "You don't have permission to do this.";
   } else if (isFromBackend && Array.isArray(payload.errors) && payload.errors.length > 0) {
     // Validation errors: show the first one, it is the most useful to read.
@@ -92,7 +98,7 @@ function createAnswerError(method, status, payload) {
     message = `The server's answer could not be read. ${MAY_BE_SAVED}`;
   }
 
-  return new ApiError(message, status, details, { isRefused, isUncertain });
+  return new ApiError(message, status, details, { isRefused, isUncertain, isSignedOut });
 }
 
 // ------------------------------------------------------
@@ -142,6 +148,21 @@ export function resetCooldown() {
   cooldownEndsAt = 0;
 }
 
+// ------------------------------------------------------
+// WHO IS SIGNED IN
+// The browser stores the login in a cookie that JavaScript can't read.
+// Here we only remember whose tasks this page shows.
+// ------------------------------------------------------
+
+// Every login makes a new object, so we can recognize late answers to an older login.
+let currentSession = { userId: null, onSignedOut: null };
+
+// user: the signed-in user, or null after signing out.
+// onSignedOut is called when the backend says that the session has ended.
+export function setSession(user, onSignedOut = null) {
+  currentSession = { userId: user ? user.id : null, onSignedOut };
+}
+
 // Reads the JSON body. If the server sent something else, treat it as empty.
 async function readPayload(response) {
   try {
@@ -169,7 +190,18 @@ async function request(path, options = {}) {
   }
 
   const method = options.method || "GET";
-  const fetchOptions = { method, headers: {} };
+  const session = currentSession;
+  const fetchOptions = {
+    method,
+    // Also send the login cookie when the backend has another address (local development).
+    credentials: "include",
+    // Proves that the request comes from our own website (see csrfProtection.js in the backend).
+    headers: { "X-TaskFlow-Request": "1" },
+  };
+  if (session.userId) {
+    // Lets the backend refuse the request when another tab has switched to another account.
+    fetchOptions.headers["X-TaskFlow-User"] = session.userId;
+  }
 
   if (options.body !== undefined) {
     fetchOptions.headers["Content-Type"] = "application/json";
@@ -209,10 +241,54 @@ async function request(path, options = {}) {
 
   const hasExpectedData = !options.isExpectedData || options.isExpectedData(payload?.data);
   if (!response.ok || payload?.success !== true || !hasExpectedData) {
-    throw createAnswerError(method, response.status, payload);
+    const error = createAnswerError(method, response.status, payload);
+    // An answer to an earlier login says nothing about the current one.
+    if (error.isSignedOut && session === currentSession) {
+      session.onSignedOut?.();
+    }
+    throw error;
   }
 
   return payload;
+}
+
+// ------------------------------------------------------
+// SIGNING IN AND OUT
+// ------------------------------------------------------
+
+// Returns the signed-in user, or null when nobody is signed in.
+export async function fetchCurrentUser() {
+  try {
+    const payload = await request("/auth/me", { isExpectedData: isRecord });
+    return payload.data;
+  } catch (error) {
+    if (error.isSignedOut) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+// Returns the random value that Google has to put into the next ID token.
+export async function fetchNonce() {
+  const payload = await request("/auth/nonce", {
+    isExpectedData: (data) => typeof data?.nonce === "string",
+  });
+  return payload.data.nonce;
+}
+
+// credential: the ID token from Google. Returns the user.
+export async function signIn(credential) {
+  const payload = await request("/auth/google", {
+    method: "POST",
+    body: { credential },
+    isExpectedData: isRecord,
+  });
+  return payload.data;
+}
+
+export async function signOut() {
+  await request("/auth/logout", { method: "POST" });
 }
 
 // ------------------------------------------------------

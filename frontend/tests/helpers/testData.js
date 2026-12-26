@@ -1,3 +1,5 @@
+export const TEST_USER = { id: "user-1", email: "asha@gmail.com", name: "Asha Rao" };
+
 // Creates a complete task, as the backend would send it.
 // Pass only the fields that matter for your test:
 //   makeTask({ id: "task-1", title: "Buy milk" })

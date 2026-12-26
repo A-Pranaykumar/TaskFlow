@@ -2,14 +2,17 @@
 
 This document describes how TaskFlow protects data today, which protections are missing, and how to report a problem.
 
-> **Most important limitation:** TaskFlow has **no login and no task ownership**. Anyone who can reach the API can read, change and delete
-> every task. Deployments must stay behind Vercel Authentication until this changes.
+> **Current state:** the Google login and private task lists are implemented and tested with fake data, but **not deployed yet**. Keep
+> deployments behind Vercel Authentication until the [open points](#known-security-limitations) are solved.
 
 ## Contents
 
 - [Reporting a vulnerability](#reporting-a-vulnerability)
 - [Supported versions](#supported-versions)
 - [Protection at a glance](#protection-at-a-glance)
+- [Login and sessions](#login-and-sessions)
+- [Private tasks](#private-tasks)
+- [Forged requests](#forged-requests)
 - [Secrets and environment variables](#secrets-and-environment-variables)
 - [Input and queries](#input-and-queries)
 - [Errors and timeouts](#errors-and-timeouts)
@@ -20,7 +23,6 @@ This document describes how TaskFlow protects data today, which protections are 
 - [Database isolation](#database-isolation)
 - [Dependencies](#dependencies)
 - [Known security limitations](#known-security-limitations)
-- [Planned: authentication and authorization](#planned-authentication-and-authorization)
 
 ## Reporting a vulnerability
 
@@ -52,12 +54,45 @@ There is no formal release. Only the latest state of the active development bran
 | Time limits | Implemented | `settings.js`, `api.js` |
 | Vercel Authentication | Enabled for All Deployments | Vercel dashboard |
 | Rate limiting | **Observes only** | Vercel firewall |
-| Login | **Missing** | |
-| Task ownership | **Missing** | |
+| Login and sessions | Implemented, not deployed yet | `authController.js`, `sessions.js` |
+| Task ownership | Implemented, not deployed yet | `requireUser.js` and every controller |
+| Protection against forged requests | Implemented, not deployed yet | `csrfProtection.js`, `cookies.js` |
+
+## Login and sessions
+
+- **Google checks the password.** TaskFlow never sees or stores one, and asks Google for no permission beyond name and email.
+- **The backend checks Google's ID token** with the official `google-auth-library`: signature, client ID, issuer and expiry time. It also
+  compares the nonce, a random value that proves that this browser started this login.
+- **Only personal accounts:** the address must be verified and end with exactly `@gmail.com`. Company accounts are refused.
+- **Users are recognized by Google's permanent ID** (`sub`), not by their email address.
+- **Sessions:** the browser gets a random token in a cookie. The database stores only its SHA-256 hash, so a copy of the table does not
+  let anyone sign in. A session ends after 30 days or when signing out.
+- **The cookie** is `HttpOnly` (JavaScript can't read it), `SameSite=Strict`, and in deployments `Secure` with the `__Host-` prefix.
+  Nothing about the login is stored in `localStorage` or `sessionStorage`.
+- **Tokens are never logged**, not even when the check fails.
+
+## Private tasks
+
+A login alone is not enough. If Asha signs in and requests the ID of Ravi's task, the server must refuse it.
+
+- [app.js](backend/src/app.js) puts [requireUser.js](backend/src/middleware/requireUser.js) in front of all routes except the health check and the
+  login. A new route below that line is protected automatically.
+- Every query of the controllers contains the ID of the signed-in user, which comes only from the session. Subtasks are checked through their task.
+- A record of another user gives the same 404 answer as a missing one, so nobody learns that it exists.
+- [ownership.test.js](backend/tests/routes/ownership.test.js) tries to reach another user's data through every route.
+- In the browser, another account always starts with a new, empty app. Edits of the previous user are neither shown nor sent.
+
+## Forged requests
+
+In a CSRF attack, another website makes the browser of a signed-in user send a request to TaskFlow. Two protections work together:
+
+1. `SameSite=Strict`: the browser does not send the cookie with requests that another website starts.
+2. Every changing request needs the header `X-TaskFlow-Request`. Another website cannot add it without permission through [CORS](#cors).
 
 ## Secrets and environment variables
 
-The only secret that the application needs is `DATABASE_URL`, because it contains the database password.
+The only secret that the application needs is `DATABASE_URL`, because it contains the database password. The Google client ID is not a secret.
+The Google client secret is not used, so do not store it anywhere in this project.
 
 - Real values belong in `backend/.env` for local work, and in the Vercel dashboard for deployments.
 - [.gitignore](.gitignore) excludes `.env` files. Only the `.env.example` files with placeholders are stored.
@@ -107,10 +142,11 @@ The limits stop the *waiting*. The database may still finish a query after its l
 
 | Header | Effect |
 | --- | --- |
-| `Content-Security-Policy` | Scripts, fonts and connections only from the own address. Styles may also be inline. No embedding in other sites. |
+| `Content-Security-Policy` | Scripts, fonts and connections only from the own address and [Google's sign-in](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid#content_security_policy) (`accounts.google.com/gsi/`). Styles may also be inline. No embedding in other sites. |
 | `X-Content-Type-Options: nosniff` | The browser does not guess file types |
 | `X-Frame-Options: DENY` | Protects against clickjacking in older browsers |
-| `Referrer-Policy: no-referrer` | Other sites do not learn which page a visitor came from |
+| `Referrer-Policy: strict-origin-when-cross-origin` | Other sites learn only the address of the website, not the page. Google's sign-in needs it. |
+| `Cross-Origin-Opener-Policy: same-origin-allow-popups` | Separates the page from other sites, but lets Google's popup answer |
 | `Permissions-Policy` | No camera, microphone or location |
 
 `style-src` contains `'unsafe-inline'`. This is weaker than a policy without it, but does not allow scripts. The repository does not record why it is
@@ -133,22 +169,21 @@ CORS (Cross-Origin Resource Sharing) decides whether a script on **another websi
 **CORS is not access control.**
 
 - Only browsers respect it. Tools such as `curl` and other servers ignore it.
-- It does not know who the user is.
+- It does not know who the user is. That is the task of the [session](#login-and-sessions).
 - It controls reading the answer. Some simple requests can still reach the server.
 
 ## Access to deployments
 
 Vercel Authentication and an application login solve different problems:
 
-| | Vercel Authentication (exists) | Application login (missing) |
+| | Vercel Authentication | Application login |
 | --- | --- | --- |
 | Question | May this person open the deployment? | Which TaskFlow user is this? |
 | Managed by | Vercel | TaskFlow |
-| Known to the backend code | No | Would be |
+| Known to the backend code | No | Yes |
 | Separates the tasks of different people | **No** | Yes, together with ownership checks |
 
-Two people who pass the Vercel login see and change the same tasks. The protection also depends on a dashboard setting. If someone changes it, the
-API becomes public. Bypass links and automation secrets skip it and must be treated like passwords.
+During development a visitor passes both, one after the other. Vercel's protection depends on a dashboard setting. Bypass links and automation secrets skip it and must be treated like passwords.
 
 ## Rate limiting
 
@@ -185,32 +220,13 @@ code. Do not run `npm audit fix --force` without reviewing the changes. No autom
 
 | Limitation | Consequence |
 | --- | --- |
-| No login | The API cannot identify anyone |
-| No task owner | Everyone with access can change everything |
-| Firewall only observes | Too many requests are not stopped |
+| Login not checked in a real deployment | Cookies, headers and Google's popup are only tested with fakes |
+| Firewall only observes | Too many requests are not stopped, including login attempts |
+| No list of active sessions | A user cannot sign out a lost device. Its session ends after 30 days at the latest. |
+| Users cannot delete their account | It must be done by hand in the database |
 | No record of changes | It is not possible to see who changed what |
 | No pagination | One request returns all tasks |
 | No automatic security checks | Problems must be found by hand |
 | No tested restore | It is unclear how quickly data could be recovered |
 | No independent security review | No certification or guarantee exists |
-
-## Planned: authentication and authorization
-
-**Not implemented.** Two different questions must be answered:
-
-- **Authentication: who are you?** For example, by signing in with a password or another provider.
-- **Authorization: what may you do?** For example, you may only open your own tasks.
-
-A login alone is not enough. If Asha signs in and requests the ID of Ravi's task, the server must refuse it. Every query must therefore include the
-owner. Hiding the task in the frontend is not a protection.
-
-Before public access, the project needs at least:
-
-- [ ] a well-known login solution instead of self-made password storage,
-- [ ] ownership checks for tasks, subtasks, categories and dashboard counts,
-- [ ] tests that try to access another user's data,
-- [ ] secure sessions, and protection against forged requests if cookies are used,
-- [ ] rate limiting for login attempts, and
-- [ ] a decision about the existing tasks without an owner.
-
-See [future database considerations](docs/DATABASE.md#future-login-and-task-ownership).
+| Old records without an owner | Nobody sees them until they are [assigned by hand](docs/DATABASE.md#existing-records-without-an-owner) |

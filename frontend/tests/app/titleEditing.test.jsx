@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import App from "../../src/App.jsx";
 import { apiError, failToConnect, getRequestBodies, mockApi } from "../helpers/mockApi.js";
-import { makeTask } from "../helpers/testData.js";
+import { TEST_USER, makeTask } from "../helpers/testData.js";
 
 const SAVE_TASK = "PATCH /tasks/task-1";
 const milk = makeTask({ title: "Buy milk" });
@@ -58,7 +58,7 @@ async function openMilk(answers = {}) {
     },
     ...answers,
   });
-  render(<App />);
+  render(<App user={TEST_USER} />);
   await passTime();
   openTask("Buy milk");
 }

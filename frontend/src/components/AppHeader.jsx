@@ -1,4 +1,4 @@
-import { ArrowDownWideNarrow, Monitor, Moon, Search, Sun } from "lucide-react";
+import { ArrowDownWideNarrow, LogOut, Monitor, Moon, Search, Sun } from "lucide-react";
 import Dropdown from "./Dropdown.jsx";
 import { SORT_OPTIONS } from "../utils/taskUtils.js";
 import "./AppHeader.css";
@@ -9,7 +9,17 @@ const THEME_OPTIONS = [
   { value: "system", label: "System" },
 ];
 
-// The top line: the TaskFlow name, search, sorting and theme.
+const ACCOUNT_ACTIONS = [{ value: "signOut", label: "Sign out", icon: LogOut }];
+
+// "Asha Rao" becomes "AR", and "asha" becomes "A".
+function getInitials(name) {
+  const words = name.trim().split(/\s+/);
+  const usedWords = words.length > 1 ? [words[0], words.at(-1)] : words;
+  // Array.from() keeps characters together that JavaScript stores in two parts.
+  return usedWords.map((word) => Array.from(word)[0]?.toUpperCase()).join("");
+}
+
+// The top line: the TaskFlow name, search, sorting, theme and account.
 function AppHeader({
   isSearchOpen,
   onToggleSearch,
@@ -18,6 +28,8 @@ function AppHeader({
   themePreference,
   resolvedTheme,
   onChangeTheme,
+  user,
+  onSignOut,
 }) {
   let ThemeIcon = Moon;
   if (themePreference === "system") {
@@ -63,6 +75,24 @@ function AppHeader({
           items={THEME_OPTIONS}
           selectedValue={themePreference}
           onSelect={onChangeTheme}
+        />
+
+        <Dropdown
+          buttonLabel="Account"
+          buttonClassName="icon-button"
+          buttonContent={
+            <span className="app-header__avatar" aria-hidden="true">
+              {getInitials(user.name)}
+            </span>
+          }
+          heading={
+            <>
+              <strong className="app-header__user-name">{user.name}</strong>
+              <span className="app-header__user-email">{user.email}</span>
+            </>
+          }
+          items={ACCOUNT_ACTIONS}
+          onSelect={onSignOut}
         />
       </div>
     </header>

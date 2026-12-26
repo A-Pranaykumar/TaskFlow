@@ -10,6 +10,27 @@ import ViewToolbar from "../../src/components/ViewToolbar.jsx";
 // DROPDOWN
 // ------------------------------------------------------
 
+test("a Dropdown with actions shows none of them as selected", async () => {
+  const user = userEvent.setup();
+  const onSelect = vi.fn();
+  render(
+    <Dropdown
+      buttonLabel="Account"
+      buttonContent="A"
+      items={[{ value: "signOut", label: "Sign out" }]}
+      onSelect={onSelect}
+    />
+  );
+
+  await user.click(screen.getByRole("button", { name: "Account" }));
+  const action = screen.getByRole("button", { name: "Sign out" });
+  expect(action).not.toHaveAttribute("aria-pressed");
+  expect(action).toHaveFocus();
+
+  await user.keyboard("{Enter}");
+  expect(onSelect).toHaveBeenCalledWith("signOut");
+});
+
 describe("Dropdown", () => {
   function renderDropdown() {
     const onSelect = vi.fn();

@@ -9,6 +9,9 @@ files are placeholders and do not describe releases.
 
 ### Added
 
+- Sign-in with a personal Google account (`@gmail.com`), a login page, an account menu and sessions that last 30 days.
+- Private task lists: every task and category belongs to one user, and subtasks belong to the owner of their task. The migration
+  `20261226140000_add_users_and_ownership` keeps existing records without an owner. It has not been run on any real database.
 - Task management: add, edit, complete, reopen and delete tasks, with due dates, priorities, categories and subtasks.
 - Express API and PostgreSQL database with the first Prisma migration, `20261224153155_init_task_schema`.
 - Automated frontend and backend tests with Vitest and V8 coverage.
@@ -21,6 +24,9 @@ files are placeholders and do not describe releases.
 
 ### Changed
 
+- All API routes except the health check and the login now need a session.
+- Category names are unique per user instead of for everyone.
+- When a session ends, the login page covers the app. Unsaved edits are kept and saved after signing in again with the same account.
 - Redesigned the interface with the Ocean theme, responsive layouts and a new icon.
 - Fixed the local Node.js version at 24.24.0. The package files require Node.js 24.
 - Marked the original deployment plan as a historical document that points to the current deployment guide.
@@ -36,6 +42,9 @@ files are placeholders and do not describe releases.
 
 ### Fixed
 
+- Category names that contain `%` or `_` are no longer mistaken for duplicates of other names.
+- Two simultaneous requests can no longer create the categories "Work" and "work".
+- The backend lint check passes again.
 - Improved validation, the reliability of autosave, error recovery and accessibility, with regression tests.
 - Erasing a task name letter by letter no longer saves a half-erased name.
 - Edits are only undone when the backend really refused them. They are kept after 401, 403, 408 and unreadable answers.
@@ -52,12 +61,14 @@ files are placeholders and do not describe releases.
 - Strengthened the API and prepared it better for production use.
 - Replaced vulnerable versions of indirect dependencies.
 - Added security headers for the deployed website.
+- Protection against forged requests from other websites (CSRF).
+- The Content Security Policy now allows Google's sign-in script, and nothing else from other websites.
 
 ### Known open points
 
 These are **not** finished:
 
-- Login and task ownership
+- Running the ownership migration and checking the login in a real deployment
 - Blocking with HTTP 429 in the Vercel firewall, which currently only observes
 - A production release
 

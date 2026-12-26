@@ -27,6 +27,29 @@
   background: var(--border);
 }
 
+.app-header__avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.app-header__user-name,
+.app-header__user-email {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.app-header__user-name {
+  color: var(--text);
+  font-size: var(--text-base);
+}
+
 @media (max-width: 600px) {
   .app-header {
     height: 62px;

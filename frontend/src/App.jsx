@@ -56,11 +56,14 @@ function getFailedTaskMessage(failedTask, tasks) {
     : `"${failedTask.title}" may not have been added.`;
 }
 
-function App() {
+// user: { id, email, name }. The app shows only the tasks of this user.
+// signInCount: see useTaskData.
+// onSignOut: throws an error when signing out did not work.
+function App({ user, signInCount, onSignOut }) {
   // ======================================================
   // STATE
   // ======================================================
-  const data = useTaskData();
+  const data = useTaskData(signInCount);
   const { tasks, categories } = data;
   const { themePreference, resolvedTheme, changeTheme } = useTheme();
 
@@ -469,6 +472,26 @@ function App() {
   }
 
   // ======================================================
+  // ACCOUNT
+  // ======================================================
+
+  function requestSignOut() {
+    if (data.hasUnsavedWork || failedTasks.length > 0) {
+      setConfirmDialog({
+        title: "Sign out without saving?",
+        message: "Some changes aren't saved yet. They will be lost when you sign out now.",
+        confirmLabel: "Sign out",
+        onConfirm: onSignOut,
+      });
+      return;
+    }
+
+    runWithNotice(onSignOut, "You are still signed in.").catch(() => {
+      // The message on the page already explains it.
+    });
+  }
+
+  // ======================================================
   // EFFECTS
   // ======================================================
 
@@ -533,6 +556,8 @@ function App() {
           themePreference={themePreference}
           resolvedTheme={resolvedTheme}
           onChangeTheme={changeTheme}
+          user={user}
+          onSignOut={requestSignOut}
         />
 
         <main>

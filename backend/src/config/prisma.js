@@ -11,6 +11,7 @@ const adapter = new PrismaPg(settings.database);
 // One shared Prisma Client for the whole app.
 // Every file that needs the database imports this same instance,
 // so we don't open a new connection pool on every request.
-const prisma = new PrismaClient({ adapter });
+// "omit": the owner of a task is only used in conditions, so answers never contain it.
+const prisma = new PrismaClient({ adapter, omit: { task: { userId: true } } });
 
 export default prisma;

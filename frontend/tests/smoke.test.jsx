@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import App from "../src/App.jsx";
 import { mockApi } from "./helpers/mockApi.js";
-import { makeTask } from "./helpers/testData.js";
+import { TEST_USER, makeTask } from "./helpers/testData.js";
 
 // Pretend it is always 25 December 2026, 12:00 in India.
 // Only the date is fake, so normal timers keep working.
@@ -24,7 +24,7 @@ test("loads tasks from the API and shows each one in the right group", async () 
     "GET /categories": [],
   });
 
-  render(<App />);
+  render(<App user={TEST_USER} />);
 
   // findBy... waits until the tasks have loaded.
   const overdueGroup = await screen.findByRole("region", { name: "Overdue" });

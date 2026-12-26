@@ -3,8 +3,9 @@ import { Check } from "lucide-react";
 import "./Dropdown.css";
 
 // A button that opens a small list of choices.
-// Used for sorting, the theme and the "More" views.
+// Used for sorting, the theme, the account and the "More" views.
 //
+// Leave out selectedValue when the items are actions, such as "Sign out".
 // items: [{ value, label, icon?, count? }]
 function Dropdown({
   buttonLabel,
@@ -99,7 +100,7 @@ function Dropdown({
                 key={item.value}
                 type="button"
                 className="dropdown__item"
-                aria-pressed={isSelected}
+                aria-pressed={selectedValue === undefined ? undefined : isSelected}
                 onClick={() => handleSelect(item.value)}
               >
                 {Icon && <Icon size={18} aria-hidden="true" />}

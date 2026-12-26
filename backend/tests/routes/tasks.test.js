@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import request from "supertest";
+import request from "../helpers/request.js";
 import app from "../../src/app.js";
 import { prismaMock } from "../helpers/prismaMock.js";
 import {
   CATEGORY_ID,
   TASK_ID,
+  USER_ID,
   makePrismaError,
   makeSubtask,
   makeTask,
@@ -63,7 +64,10 @@ describe("GET /api/tasks", () => {
     await request(app).get("/api/tasks");
 
     expect(prismaMock.task.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { AND: [] }, orderBy: [{ createdAt: "desc" }] })
+      expect.objectContaining({
+        where: { userId: USER_ID, AND: [] },
+        orderBy: [{ createdAt: "desc" }],
+      })
     );
   });
 
@@ -213,7 +217,7 @@ describe("GET /api/tasks/:id", () => {
     expect(response.status).toBe(200);
     expect(response.body.data.title).toBe("Buy milk");
     expect(prismaMock.task.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: TASK_ID } })
+      expect.objectContaining({ where: { id: TASK_ID, userId: USER_ID } })
     );
   });
 
@@ -249,7 +253,10 @@ describe("POST /api/tasks", () => {
 
     expect(response.status).toBe(201);
     expect(response.body.data.title).toBe("Buy milk");
-    expect(prismaMock.task.create.mock.calls[0][0].data).toEqual({ title: "Buy milk" });
+    expect(prismaMock.task.create.mock.calls[0][0].data).toEqual({
+      title: "Buy milk",
+      userId: USER_ID,
+    });
   });
 
   test("saves every allowed field", async () => {
@@ -275,6 +282,7 @@ describe("POST /api/tasks", () => {
       isStarred: true,
       dueDate: new Date("2026-12-26T11:30:00.000Z"),
       categoryId: CATEGORY_ID,
+      userId: USER_ID,
     });
   });
 
@@ -443,7 +451,10 @@ describe("PATCH /api/tasks/:id", () => {
     expect(response.status).toBe(200);
     expect(response.body.data.title).toBe("New title");
     expect(prismaMock.task.update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: TASK_ID }, data: { title: "New title" } })
+      expect.objectContaining({
+        where: { id: TASK_ID, userId: USER_ID },
+        data: { title: "New title" },
+      })
     );
   });
 
@@ -567,7 +578,9 @@ describe("DELETE /api/tasks/:id", () => {
       message: "Task deleted",
       data: { id: TASK_ID },
     });
-    expect(prismaMock.task.delete).toHaveBeenCalledWith({ where: { id: TASK_ID } });
+    expect(prismaMock.task.delete).toHaveBeenCalledWith({
+      where: { id: TASK_ID, userId: USER_ID },
+    });
   });
 
   test("returns 404 when the task does not exist", async () => {

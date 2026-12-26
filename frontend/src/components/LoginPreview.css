@@ -1,0 +1,310 @@
+/* Phones first: a blue area at the top with the whole picture. It has no fixed height.
+   "dvh" (the height of the screen) makes text and rows smaller on short phones, so the
+   sign-in button below stays visible without scrolling where possible.
+   The content is a centered column of at most 400px, like the sign-in part (see LoginScreen.css). */
+.login-preview {
+  position: relative;
+  padding-top: calc(clamp(16px, 3.4dvh, 48px) + env(safe-area-inset-top));
+  padding-right: max(var(--space-5), calc(50% - 200px));
+  padding-bottom: clamp(16px, 3.4dvh, 48px);
+  padding-left: max(var(--space-5), calc(50% - 200px));
+  background: var(--accent-soft);
+  /* Only the large check mark may run over the edge. */
+  overflow: hidden;
+}
+
+.login-preview__headline {
+  position: relative;
+  max-width: 8em;
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 5dvh, 3rem);
+  letter-spacing: -0.04em;
+  line-height: 1.04;
+}
+
+.login-preview__scene {
+  position: relative;
+  margin-top: clamp(12px, 2.4dvh, 28px);
+  /* Room for the second card, which hangs over the lower edge of the list. */
+  padding-bottom: 50px;
+}
+
+/* ---------- The large check mark, only on large screens ---------- */
+.login-preview__mark {
+  display: none;
+  position: absolute;
+  overflow: visible;
+  opacity: 0.65;
+}
+
+.login-preview__mark path {
+  fill: none;
+  stroke: var(--progress-track);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  animation: login-draw 1s 0.15s var(--ease-out) backwards;
+}
+
+/* ---------- Cards ---------- */
+.login-preview__card {
+  position: relative;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  animation: login-rise 0.6s var(--ease-out) backwards;
+  transition: translate var(--duration) var(--ease-out);
+}
+
+.login-preview__card--today {
+  width: 94%;
+  padding: 12px 16px 10px;
+}
+
+.login-preview__card--typed {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 9px 14px;
+  border: 1px solid var(--border);
+  font-size: 0.9375rem;
+  animation-delay: 0.18s;
+}
+
+.login-preview__card--typed mark {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.login-preview__due {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+
+.login-preview__today {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.login-preview__today strong {
+  font-size: var(--text-group-heading);
+  letter-spacing: -0.02em;
+}
+
+.login-preview__today span {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.login-preview__meter {
+  height: 6px;
+  margin: 8px 0 4px;
+  border-radius: 5px;
+  background: var(--progress-track);
+  overflow: hidden;
+}
+
+/* 2 of the 4 example tasks are done. */
+.login-preview__meter-fill {
+  display: block;
+  width: 50%;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--accent);
+  animation: login-fill 0.8s 0.5s var(--ease-out) backwards;
+}
+
+/* ---------- Tasks ---------- */
+.login-preview__task {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: clamp(31px, 5.2dvh, 46px);
+}
+
+.login-preview__task + .login-preview__task {
+  border-top: 1px solid var(--border);
+}
+
+.login-preview__circle {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 23px;
+  height: 23px;
+  border: 1.6px solid var(--checkbox-border);
+  border-radius: 50%;
+}
+
+.login-preview__title {
+  flex: 1;
+  font-weight: 700;
+  letter-spacing: -0.018em;
+}
+
+.login-preview__time {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.login-preview__task--done .login-preview__circle {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.login-preview__task--done .login-preview__title {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+/* ---------- Very narrow phones: every task still fits on one line ---------- */
+@media (max-width: 340px) {
+  .login-preview__card--today {
+    padding: 10px 12px 8px;
+  }
+
+  .login-preview__task {
+    gap: 8px;
+    font-size: 0.9375rem;
+  }
+
+  .login-preview__circle {
+    width: 20px;
+    height: 20px;
+  }
+
+  .login-preview__time {
+    font-size: 0.8125rem;
+  }
+}
+
+/* ---------- Phones in landscape: only the headline ---------- */
+@media (max-width: 859px) and (max-height: 500px) {
+  .login-preview__headline {
+    max-width: none;
+    font-size: 1.75rem;
+  }
+
+  .login-preview__scene {
+    display: none;
+  }
+}
+
+/* ---------- Large screens: the left side of the page ---------- */
+@media (min-width: 860px) {
+  .login-preview {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: clamp(28px, 6vh, 64px);
+    margin: var(--space-4) 0 var(--space-4) var(--space-4);
+    padding: var(--space-10) clamp(32px, 6vw, 96px);
+    border-radius: 26px;
+  }
+
+  .login-preview__headline {
+    font-size: clamp(3.25rem, 5.4vw, 5.25rem);
+    line-height: 1;
+  }
+
+  .login-preview__scene {
+    width: 100%;
+    max-width: 520px;
+    margin: 0;
+    padding-bottom: 74px;
+  }
+
+  .login-preview__mark {
+    display: block;
+    right: 5%;
+    bottom: 9%;
+    width: 92%;
+  }
+
+  .login-preview__card:hover {
+    translate: 0 -4px;
+  }
+
+  .login-preview__card--today {
+    width: 84%;
+    padding: 20px 24px 14px;
+  }
+
+  .login-preview__meter {
+    margin: 10px 0 8px;
+  }
+
+  .login-preview__task {
+    min-height: 52px;
+  }
+
+  .login-preview__card--typed {
+    padding: 16px 20px;
+    font-size: var(--text-task-title);
+  }
+
+  .login-preview__due {
+    margin-top: 8px;
+    font-size: 0.875rem;
+  }
+}
+
+/* Low windows: the list gets shorter, so nothing is cut off. */
+@media (min-width: 860px) and (max-height: 640px) {
+  .login-preview__headline {
+    font-size: 3rem;
+  }
+
+  .login-preview__task:last-child {
+    display: none;
+  }
+
+  .login-preview__task {
+    min-height: 44px;
+  }
+}
+
+/* ---------- Entrance ---------- */
+@keyframes login-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+
+@keyframes login-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@keyframes login-fill {
+  from {
+    width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-preview__card,
+  .login-preview__mark path,
+  .login-preview__meter-fill {
+    animation: none;
+  }
+
+  .login-preview__card:hover {
+    translate: none;
+  }
+}

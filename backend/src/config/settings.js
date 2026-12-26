@@ -54,6 +54,16 @@ function readDatabaseUrl(env, isProduction, problems) {
   return env.DATABASE_URL;
 }
 
+// The client ID from the Google Cloud Console. It is not a secret, but it must be the same
+// as VITE_GOOGLE_CLIENT_ID in the frontend.
+function readGoogleClientId(env, problems) {
+  const clientId = (env.GOOGLE_CLIENT_ID || "").trim();
+  if (!clientId.endsWith(".apps.googleusercontent.com")) {
+    problems.push("GOOGLE_CLIENT_ID must be set and end with .apps.googleusercontent.com");
+  }
+  return clientId;
+}
+
 // CLIENT_URL lists the websites that may call this API from a browser, separated by commas.
 // In production it may stay empty: a frontend on the same address needs no permission.
 function readAllowedOrigins(env, isProduction, problems) {
@@ -88,6 +98,7 @@ export function readSettings(env) {
   const port = readPort(env, problems);
   const databaseUrl = readDatabaseUrl(env, isProduction, problems);
   const allowedOrigins = readAllowedOrigins(env, isProduction, problems);
+  const googleClientId = readGoogleClientId(env, problems);
 
   if (problems.length > 0) {
     throw new Error(`Please check the environment variables: ${problems.join("; ")}`);
@@ -95,7 +106,9 @@ export function readSettings(env) {
 
   return {
     port,
+    isProduction,
     allowedOrigins,
+    googleClientId,
     // These names belong to the "pg" package, which receives this object.
     database: {
       connectionString: databaseUrl,

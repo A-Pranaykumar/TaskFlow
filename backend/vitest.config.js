@@ -20,6 +20,7 @@ export default defineConfig({
     env: {
       DATABASE_URL: "postgresql://test:test@127.0.0.1:1/taskflow_test",
       CLIENT_URL: "http://localhost:5173",
+      GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com",
     },
 
     server: {
