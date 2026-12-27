@@ -1,16 +1,26 @@
-# React + Vite
+# TaskFlow frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React and Vite render the sign-in screen and task list. See the [project setup](../README.md) for environment variables
+and the local Express API. Use a personal Gmail account for sign-in.
 
-Currently, two official plugins are available:
+## Entry points
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- [AuthGate](src/components/AuthGate.jsx) checks the session and decides which screen to show.
+- [LoginScreen](src/components/LoginScreen.jsx) prepares Google sign-in and handles retry.
+- [App](src/App.jsx) owns the current view, search and dialogs.
+- [useTaskData](src/hooks/useTaskData.js) loads data and coordinates pending edits.
+- [API client](src/api/api.js) sends requests and interprets failures.
 
-## React Compiler
+## Local checks
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Run these commands from the frontend directory with Node 24.
 
-## Expanding the ESLint configuration
+```sh
+npm ci
+npm run lint
+npm run format:check
+npm run test:coverage -- --maxWorkers=2
+npm run build
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Run `npm run dev` for local development. Browser-visible Vite variables must never contain database credentials.

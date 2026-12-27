@@ -1,15 +1,7 @@
 # TaskFlow deployment plan
 
 > **Historical document.** This is the original plan, written before the first deployment. For current instructions, use
-> [DEPLOYMENT.md](DEPLOYMENT.md). Since this plan was written:
->
-> - A protected preview was deployed, and its database connection was verified.
-> - Signed-out visitors must log in to Vercel for `/`, `/api/health` and `/api/tasks`.
-> - The Express entrypoint `src/app.js` works in the preview.
-> - The firewall rule is active in Log mode. Blocking with 429 is still pending.
-> - The preview database has tables but had an empty migration history. **Don't run the `prisma migrate deploy` command from Part 3
->   there** before reading
->   [the database risks](DATABASE.md#risk-existing-tables-with-an-empty-migration-history).
+> [DEPLOYMENT.md](DEPLOYMENT.md). The release and its migration checks supersede the original steps below.
 >
 > The text below is unchanged.
 

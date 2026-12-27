@@ -53,7 +53,7 @@ function createTimeoutError(method) {
 
 // The server could not be reached, or the connection broke while the answer was arriving.
 function createConnectionError(method, hasAnswerStarted) {
-  let message = "Can't reach the server. Check that the backend is running.";
+  let message = "Can't reach the server. Check your connection and try again.";
   if (hasAnswerStarted && method !== "GET") {
     message = `The connection broke. ${MAY_BE_SAVED}`;
   }

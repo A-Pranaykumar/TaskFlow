@@ -27,7 +27,7 @@ TaskFlow has three main layers. Each one talks only to its neighbour.
 | --- | --- | --- |
 | Presentation | React, built with Vite | Shows tasks, reacts to the user, holds pending edits in memory |
 | Application | Node.js with Express | Checks input, applies the rules, returns JSON |
-| Data | PostgreSQL on Neon, through Prisma | Stores tasks, categories and subtasks |
+| Data | PostgreSQL on Neon, through Prisma | Stores users, sessions, tasks, categories and subtasks |
 
 The [README](../README.md#architecture) contains the high-level diagram, and
 [DEPLOYMENT.md](DEPLOYMENT.md#deployment-architecture) shows how the layers run on Vercel.
@@ -180,7 +180,7 @@ flowchart TD
     Prisma -. "database error" .-> EH
 ```
 
-The diagram follows a typical API request. The health check and the login routes come before `requireUser`, so they work without a session. Invalid JSON can fail before routing. Checking whether a related
+The diagram follows a typical API request. The health check and auth router come before the global session check. The auth router applies `requireUser` to `GET /api/auth/me` directly. Invalid JSON can fail before routing. Checking whether a related
 record exists requires a database query. Dotted arrows show errors. Express 5 forwards errors from async controllers to `errorHandler`
 automatically, so the controllers need no repeated `try/catch`. The health check is the exception: it catches its own
 error to return 503.
@@ -451,9 +451,8 @@ Further details:
 
 ## HTTP 429 recovery
 
-HTTP 429 means "too many requests". The application does not send it, but the Vercel firewall may do so in the future.
-The recovery is implemented and tested with fake answers. It has not been tested against the real firewall, whose action
-is currently Log.
+The Vercel firewall is configured to return HTTP 429 when requests exceed its limit. Frontend tests simulate this
+response. Recovery against the actual firewall remains a separate check.
 
 ```mermaid
 flowchart TD
@@ -593,7 +592,7 @@ No load test has been done, so no maximum number of users or tasks is known.
 ### PostgreSQL
 
 - **Problem:** tasks, categories and subtasks are related, and the relations must stay correct.
-- **Current approach:** three tables with foreign keys, enums and indexes.
+- **Current approach:** five tables with foreign keys, enums and indexes.
 - **Benefits:** the database itself prevents a subtask without a task.
 - **Limitations:** changes to the structure need migrations.
 - **Alternatives:** SQLite for one user on one computer, or MongoDB for less structured data.

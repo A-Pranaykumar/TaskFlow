@@ -265,7 +265,7 @@ describe("errors", () => {
     await expect(api.fetchTasks("")).rejects.toMatchObject({
       name: "ApiError",
       status: 0,
-      message: "Can't reach the server. Check that the backend is running.",
+      message: "Can't reach the server. Check your connection and try again.",
     });
   });
 
