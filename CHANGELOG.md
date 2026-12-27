@@ -2,16 +2,20 @@
 
 This file lists the important changes to TaskFlow. Its structure follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-TaskFlow has **no formal release, version number or Git tag** yet, so everything is under Unreleased. The version fields in the two `package.json`
-files are placeholders and do not describe releases.
-
 ## [Unreleased]
+
+- Updated the release documentation and replaced a developer-facing connection error with retry guidance.
+
+## [1.0.0] - 2026-12-26
+
+PR #2 merged `develop` into `main` at `33b0a48`. Vercel deployed [TaskFlow](https://taskflow-omega-tan.vercel.app).
+The release name follows the pull request title. Package versions are maintained separately.
 
 ### Added
 
 - Sign-in with a personal Google account (`@gmail.com`), a login page, an account menu and sessions that last 30 days.
 - Private task lists: every task and category belongs to one user, and subtasks belong to the owner of their task. The migration
-  `20261226140000_add_users_and_ownership` keeps existing records without an owner. It has not been run on any real database.
+  `20261226140000_add_users_and_ownership` preserved existing rows and ran on both the preview and production databases.
 - Task management: add, edit, complete, reopen and delete tasks, with due dates, priorities, categories and subtasks.
 - Express API and PostgreSQL database with the first Prisma migration, `20261224153155_init_task_schema`.
 - Automated frontend and backend tests with Vitest and V8 coverage.
@@ -66,11 +70,9 @@ files are placeholders and do not describe releases.
 
 ### Known open points
 
-These are **not** finished:
-
-- Running the ownership migration and checking the login in a real deployment
-- Blocking with HTTP 429 in the Vercel firewall, which currently only observes
-- A production release
+- Investigate the reported mobile connection error if it recurs.
+- Verify recovery from the configured HTTP 429 action on a controlled preview.
+- Rehearse a database restore on an isolated branch.
 
 ## Milestones by commit
 
@@ -88,6 +90,9 @@ The descriptions follow the commit messages, and the dates are in India time. Th
 | 26 December 2026 | `69beca0` | Vulnerable indirect dependencies patched, `nodemon` removed |
 | 26 December 2026 | `ef93b04` | API security strengthened, HTTP 429 handled |
 | 26 December 2026 | `8ae39d1` | Vercel Services, Node.js runtime and security headers configured |
+| 26 December 2026 | `732726f` | Google sign-in, sessions and user ownership |
+| 26 December 2026 | `19429b5` | PR #1 merged the feature into develop |
+| 26 December 2026 | `33b0a48` | PR #2 merged develop into main for production |
 
 ### Verified state at `8ae39d1`
 

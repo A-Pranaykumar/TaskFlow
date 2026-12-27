@@ -623,9 +623,8 @@ It does not check whether the tables exist.
 
 The Express application contains **no rate limiter**, so a local backend never answers 429.
 
-On Vercel, a firewall rule watches paths that start with `/api/`: 100 requests per 60 seconds per IP address. Its
-action is currently **Log**. Requests over the limit are recorded, not blocked. Blocking with 429 is still
-pending.
+The Vercel API rule is configured to return HTTP 429 above the per-IP limit. See the
+[deployment settings](DEPLOYMENT.md#firewall-and-rate-limiting) for the configured threshold.
 
 The frontend is already prepared for a 429 answer. See
 [HTTP 429 recovery](ARCHITECTURE.md#http-429-recovery).

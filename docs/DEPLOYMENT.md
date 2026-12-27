@@ -3,8 +3,8 @@
 This document describes the current deployment setup. It replaces the instructions in
 [deployment-plan.md](deployment-plan.md), which is kept as the original plan with its sources.
 
-> **Status on 26 December 2026:** a protected **preview** deployment works. The application has **not** been released to production, and it
-> is not ready for the public. See the [production readiness checklist](#production-readiness-checklist).
+> [TaskFlow](https://taskflow-omega-tan.vercel.app) went live on 26 December 2026 from `main` at `33b0a48`.
+> The [checklist](#production-readiness-checklist) separates completed checks from follow-up work.
 
 ## Contents
 
@@ -28,7 +28,7 @@ This document describes the current deployment setup. It replaces the instructio
 
 ```mermaid
 flowchart TD
-    Browser["Browser"] --> Protect["Vercel platform: Authentication and firewall, rate rule in Log mode"]
+    Browser["Browser"] --> Protect["Vercel firewall and deployment access settings"]
     Protect --> Route{"Path starts with /api/ ?"}
 
     subgraph Vercel["One Vercel project"]
@@ -36,8 +36,8 @@ flowchart TD
         Route -- "No" --> Frontend["frontend service: built Vite files"]
     end
 
-    Backend -- "DATABASE_URL" --> Preview[("Neon preview branch")]
-    Prod[("Neon production branch")]
+    Backend -- "Preview" --> Preview[("Neon preview / taskflow_auth_preview")]
+    Backend -- "Production" --> Prod[("Neon production / neondb")]
     Dev[("Neon development branch")]
     Local["Local backend"] --> Dev
 ```
@@ -45,14 +45,14 @@ flowchart TD
 **In simple English:** the browser uses one address for everything. Vercel first checks access and then sends `/api/` requests to Express
 and all others to the built website. The preview deployment uses the preview database branch. Local work is intended to use the
 development branch. The local `.env` file was not inspected for this document.
-The production branch exists, but no released application uses it yet, so it has no arrow.
+Each deployment selects one database through its own `DATABASE_URL`.
 
 Vercel Authentication and the firewall are two separate Vercel features. They share one box because this document does not describe the
 order in which Vercel applies them.
 
 ## Verified state
 
-The project owner checked these points manually:
+Release records and manual checks show the following:
 
 | Point | Result |
 | --- | --- |
@@ -60,18 +60,18 @@ The project owner checked these points manually:
 | Protected preview deployment | Verified |
 | Preview reaches its database | Verified |
 | Creating and completing a task is stored in Neon | Verified |
-| Vercel Authentication for All Deployments | Enabled |
-| Signed-out access to `/`, `/api/health` and `/api/tasks` | Requires a Vercel login |
-| Firewall rate-limit rule | Active, action **Log** |
-| Blocking with HTTP 429 | **Pending** |
-| Production release | **Not done** |
+| Production sign-in | Google sign-in and task loading worked in manual checks |
+| Signed-out access | The public site loads. The tasks API asks the visitor to sign in. |
+| Firewall | API rate limit enabled with the HTTP 429 action |
+| Migrations | Prisma reported both preview and production up to date |
+| Production | Vercel marked `33b0a48` Ready and Current |
 
 Not recorded as verified:
 
 - whether the security headers reach every page and file of the preview
 - which Node.js 24 version Vercel used
 - editing and deleting tasks, themes and fonts in the preview
-- the Google login, which was added later and is **not deployed yet**
+- whether a reported mobile sign-in interruption can be reproduced
 - the frontend's behavior with a real 429 answer from the firewall
 
 ## Preview and production
@@ -83,16 +83,16 @@ Not recorded as verified:
 | Database | Neon preview branch | Neon production branch |
 | `VERCEL_ENV` | `preview` | `production` |
 | Checks in `settings.js` | Strict | Strict |
-| State in TaskFlow | Works, protected | Not released |
+| State in TaskFlow | Login and task loading checked on `develop` | Live on `main` |
 
 **Take care with the production branch.** On Vercel, a push to the configured production branch normally starts a production deployment. Check
 which branch is configured before you merge or push. This setting is in the Vercel dashboard and cannot be seen in the repository.
 
 ### GitHub integration
 
-The dashboard showed the GitHub repository connected. The protected preview used `feature/ui-redesign`
-at `8ae39d1`. The Production entry showed `main` at `ef4ea21`, the initial commit. Its root page returned
-404. A deployment marked **Ready** can still lack the app.
+PR #1 merged `feature/ui-redesign` into `develop` at `19429b5`. PR #2 merged `develop` into `main` at `33b0a48`.
+After an environment variable change, redeploy the affected branch and check the deployment ID as well as the commit.
+A successful build alone cannot confirm that sign-in or database access works.
 
 A GitHub Actions workflow, [ci.yml](../.github/workflows/ci.yml), runs lint, tests and the frontend build. It never deploys and is not
 connected to Vercel, so check its result before deploying.
@@ -196,12 +196,12 @@ While the consent screen is in **Testing**, only the listed test users can sign 
 | Preview | Preview | Pooled |
 | Production | Production | Pooled |
 
-The preview branch was created as **schema-only**. It contains the tables but no copied tasks, and its migration history was empty when
-inspected.
+The preview branch started as a schema-only branch. The release uses the separate database `taskflow_auth_preview` on that
+branch and `neondb` on the production branch. Both received the two migrations. For Git branch `develop`, check the
+branch-specific Preview secret. Vercel Development is a different scope.
 
-> **Do not run a migration on the preview branch without preparation.** Read
-> [Risk: existing tables with an empty migration history](DATABASE.md#risk-existing-tables-with-an-empty-migration-history) first. The
-> general instruction in the original plan to run `prisma migrate deploy` does not fit this branch.
+A preview sign-in once returned Prisma P2021 because the connected database lacked the User table. Verify both the branch
+and database name before migrating. See [the schema-only case](DATABASE.md#risk-existing-tables-with-an-empty-migration-history).
 
 ### Safe migration planning
 
@@ -217,17 +217,8 @@ For every future change to the tables:
 
 ## Deployment protection
 
-Vercel Authentication asks visitors for a Vercel login before they reach the deployment. It is enabled for **All Deployments**.
-
-| Option | Previews | Production domain |
-| --- | --- | --- |
-| Standard Protection | Protected | **Public** |
-| All Deployments (current) | Protected | Protected |
-
-Keep All Deployments. The login of TaskFlow does not replace it before the [checklist](#production-readiness-checklist) is finished. Do not share bypass links or automation secrets, because they skip this protection.
-
-This is **not** the login of the application. After Vercel's login, every person also signs in to TaskFlow with Google and sees only their own
-tasks.
+The public production domain opens the TaskFlow sign-in screen. The application checks sessions on private routes.
+Verify preview protection separately in Vercel. Never share protection bypass links or automation secrets.
 
 ## Firewall and rate limiting
 
@@ -236,16 +227,10 @@ tasks.
 | Paths | Starting with `/api/` |
 | Limit | 100 requests per 60 seconds |
 | Counted per | IP address |
-| Action | **Log** |
+| Action | Too Many Requests (429) |
 
-**Log only observes.** A request over the limit still reaches the backend. This helps to find a suitable limit without blocking real users.
-
-To enforce the limit later:
-
-1. Use the app normally for several days and look at the firewall log.
-2. Check how close normal use comes to 100 requests. This number is a starting value, not a measured one.
-3. Change the action to **Too Many Requests (429)** and publish the rule.
-4. Test the [recovery in the frontend](ARCHITECTURE.md#http-429-recovery) in a preview.
+The dashboard showed the published 429 action. The automated tests simulate this response.
+Verify recovery in a controlled preview before claiming end-to-end coverage. Avoid generating bursts against production.
 
 **Use only the 429 action.** Deny and Challenge send other answers. The frontend keeps the user's edit then too, but it
 can't tell the user how long to wait.
@@ -258,8 +243,7 @@ There is no limiter in Express. A counter in memory would not be reliable, becau
 
 1. Run the backend build to generate Prisma Client. Run both test suites, then the frontend lint and build.
 2. Check that no secret is part of the change.
-3. Check whether the change needs a migration. The Google login does: follow
-   [Preparing a database for the login](DATABASE.md#preparing-a-database-for-the-login) before deploying it.
+3. Compare the migration history of the intended database with the release. Plan any pending changes separately.
 4. Check that the Preview `DATABASE_URL` secret covers the intended Git branch and points to the preview database.
    In Vercel, create a **Preview** deployment for the branch or use its automatic build. Confirm the commit ID.
 5. Read the build log. The backend must run `prisma generate`, and Node.js 24 must be used.
@@ -270,11 +254,11 @@ There is no limiter in Express. A counter in memory would not be reliable, becau
 
 **Access**
 
-- [ ] In a private window, `/`, `/api/health` and `/api/tasks` all ask for a Vercel login.
+- [ ] Check preview access against the project settings. On the production domain, the TaskFlow login screen should load.
 
-**After signing in**
+**Application checks**
 
-- [ ] `/api/health` answers with `"database": "connected"`, and `/api/tasks` returns 401.
+- [ ] Before TaskFlow sign-in, check that `/api/health` reports a connection and `/api/tasks` returns 401.
 - [ ] Signing in with a personal Gmail account works, and a reload keeps the session.
 - [ ] The cookie `__Host-taskflow_session` is marked HttpOnly, Secure and SameSite=Strict in the developer tools.
 - [ ] A company account is refused with a clear message.
@@ -298,7 +282,7 @@ There is no limiter in Express. A counter in memory would not be reliable, becau
 | "The given origin is not allowed" in the console, or an empty button | The address is missing in the Google client | Add the exact address under Authorized JavaScript origins. Changes can take some minutes. |
 | "VITE_GOOGLE_CLIENT_ID is missing" on the login page | The variable was not set during the build | Set it and redeploy |
 | Google's window closes, then "could not confirm this sign-in" | Different client IDs in frontend and backend | Use the same value for both variables |
-| Health check works, signing in returns 500 | The ownership migration has not been run | See [Preparing a database](DATABASE.md#preparing-a-database-for-the-login) |
+| Health check works, sign-in returns 500 | Check the server log for Prisma P2021 | Confirm the database target, tables and migration history before changing anything |
 | Health check works, tasks return 500 | The tables may be missing or different | Read the log and compare the schema. Do not reset the database. |
 | `/api` paths show the website | Rewrite order is wrong | Compare with [Request rewrites](#request-rewrites) |
 | The generated Prisma files are not found | `prisma generate` did not run | Check the backend build log |
@@ -322,24 +306,25 @@ No rollback or database restore has been practised yet.
 
 ## Production readiness checklist
 
-**Must be finished before a public release**
+**First release and follow-up**
 
 - [x] Login in the application, and ownership checks in every query (tested with fakes)
-- [ ] The same checked in a real preview with two Google accounts
-- [ ] The [ownership migration](DATABASE.md#preparing-a-database-for-the-login) practised and run
-- [ ] Existing tasks without an owner [assigned](DATABASE.md#existing-records-without-an-owner)
-- [ ] Firewall action changed from Log to 429, and tested
-- [ ] Migration history checked on the production branch
-- [ ] Backup and restore checked and practised
-- [ ] Verification in a real preview for the exact commit to be released
+- [x] Verified separate task lists with two personal Gmail accounts in preview
+- [x] Applied the [ownership migration](DATABASE.md#preparing-a-database-for-the-login) to preview and production
+- [x] Changed the firewall action to HTTP 429
+- [x] Checked the production migration history
+- [x] Checked Google login and task loading on the production domain
+- [ ] Verify recovery from a real 429 on an isolated preview
+- [ ] Recheck account isolation on the production domain with disposable tasks
+- [ ] Practise a restore on a separate database branch
 
 **Strongly recommended**
 
-- [ ] Tests that run automatically before merging
+- [x] Run automated tests on pull requests
 - [ ] Tests with a real, separate database
 - [ ] Alerts for errors and failed health checks
 - [ ] Pagination for `GET /api/tasks`
-- [ ] Tests on real phones and with a screen reader
+- [ ] Add a repeatable mobile and screen reader test to the release checklist
 - [ ] Closing of unused database connections on Vercel. The original plan mentions `attachDatabasePool` from `@vercel/functions`, which needs a
       new dependency.
 

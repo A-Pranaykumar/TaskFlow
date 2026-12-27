@@ -125,7 +125,7 @@ describe("signing in", () => {
     ["the account is refused", () => apiError(403, "Please use @gmail.com."), "use @gmail.com"],
     ["the token is refused", () => apiError(401, "Bad token"), "could not confirm this sign-in"],
     ["the answer is unreadable", () => strangeAnswer(200), "did not finish"],
-    ["there is no connection", failToConnect, "Can't reach the server"],
+    ["there is no connection", failToConnect, "Check your connection and try again."],
   ])("explains it when %s, and can try again", async (description, answer, message) => {
     const answers = [answer, () => TEST_USER];
     const user = await openTaskFlow({

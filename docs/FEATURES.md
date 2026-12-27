@@ -453,8 +453,7 @@ After HTTP 429 the app asks you to wait. It pauses new API requests from the cur
 
 Keep the tab open. Reloading clears unsaved input, including failed creations.
 
-This is implemented in the frontend and tested with fake answers. The Vercel firewall currently only records such cases and does not
-block them. See [HTTP 429 recovery](ARCHITECTURE.md#http-429-recovery).
+Vercel has the 429 action enabled. Frontend tests simulate rate limiting. See [HTTP 429 recovery](ARCHITECTURE.md#http-429-recovery).
 
 ### Loading and empty states
 
@@ -535,7 +534,6 @@ These are **ideas**, not existing features:
 | Idea | State |
 | --- | --- |
 | Deleting your own account, or signing out other devices | Not planned in the repository |
-| Blocking with HTTP 429 in the firewall | Planned. Monitoring is active. |
 | Time zone per user | Mentioned in the code as a later change |
 | Pagination | Known need for long lists |
 | Final logo and banner artwork | Places are prepared in the code |
