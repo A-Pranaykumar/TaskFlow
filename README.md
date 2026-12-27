@@ -6,8 +6,8 @@ the date, puts the task in the right group and saves your changes automatically.
 It is a full-stack JavaScript project with a React frontend, an Express API and a PostgreSQL database. It is also a software engineering
 learning project, so its [design decisions](docs/ARCHITECTURE.md#engineering-decisions-and-trade-offs) are documented.
 
-> **Status:** in development. A protected preview is deployed. There is no public release. The Google login and private task
-> lists are implemented, but **not deployed or tested with a real database yet**. See [Status](#status).
+> [Open TaskFlow](https://taskflow-omega-tan.vercel.app) and sign in with a personal Gmail account.
+> The first production release came from `main` at `33b0a48`. See [Status](#status).
 
 ## Why TaskFlow
 
@@ -93,11 +93,10 @@ TaskFlow/
 
 ### 1. Get the code
 
-The protected preview was tested at `8ae39d1` on `feature/ui-redesign`. At that point the deployment from
-`main` still used the initial commit. For a fresh checkout of the redesign, run the following commands.
+Start from `main` for the released app. Create feature branches from `develop`.
 
 ```bash
-git clone --branch feature/ui-redesign https://github.com/A-Pranaykumar/TaskFlow.git
+git clone --branch main https://github.com/A-Pranaykumar/TaskFlow.git
 cd TaskFlow
 git branch --show-current
 node --version
@@ -200,15 +199,15 @@ There are no scripts in the top folder.
 
 ## Tests
 
-Measured manually by the project owner at commit `8ae39d1` on 26 December 2026:
+The release archive at `33b0a48` passed both Vitest suites with V8 coverage and two workers.
 
 | | Tests | Files | Statements | Branches |
 | --- | --- | --- | --- | --- |
-| Backend | 268 | 13 | 100% | 100% |
-| Frontend | 398 | 25 | 97.49% | 94.34% |
+| Backend | 361 | 15 | 100% | 100% |
+| Frontend | 563 | 29 | 97.96% | 94.79% |
 
-All 666 tests passed. They use a fake database and fake network answers, so they do not prove that the deployed system works. See
-[TESTING.md](docs/TESTING.md).
+All 924 tests passed. The suites simulate Prisma and network responses. Browser and database checks are separate.
+See [TESTING.md](docs/TESTING.md).
 
 ## Status
 
@@ -216,11 +215,9 @@ All 666 tests passed. They use a fake database and fake network answers, so they
 | --- | --- |
 | Features listed above | Implemented |
 | Protected Vercel preview with its own database branch | Deployed and checked |
-| Firewall rate limit | Observes only (Log). Blocking with 429 is pending. |
-| Google login and private task lists | Implemented and tested with fakes. Not deployed yet. |
-| Production release | Not done |
-
-There is no public demo.
+| Firewall rate limit | HTTP 429 action enabled. Recovery tested with simulated responses. |
+| Google login and private task lists | Tested with two accounts in preview. Sign-in and task loading checked in production. |
+| Production release | [Live](https://taskflow-omega-tan.vercel.app) from `main` at `33b0a48` |
 
 ## Documentation
 
@@ -231,7 +228,7 @@ There is no public demo.
 | [API](docs/API.md) | Every endpoint with examples |
 | [Database](docs/DATABASE.md) | Tables, relationships and migration risks |
 | [Testing](docs/TESTING.md) | How tests work and what they do not prove |
-| [Deployment](docs/DEPLOYMENT.md) | How it runs on Vercel and what is missing for production |
+| [Deployment](docs/DEPLOYMENT.md) | Vercel configuration, release checks and recovery |
 | [Security](SECURITY.md) | Protections, limits and how to report a problem |
 | [Contributing](CONTRIBUTING.md) | How to make a change |
 | [Changelog](CHANGELOG.md) | What has changed |
@@ -250,7 +247,7 @@ New here? Read Features, then Architecture, then Database.
 
 ## Future improvements
 
-**Needed before a public release:** the database migration and a check of the login in a preview, firewall blocking with 429, and a tested backup and migration process.
+**Next checks** include mobile sign-in reliability, two-account isolation in production and a restore drill on a separate database branch.
 
 **Useful later:** browser tests, pagination and a time zone per user.
 

@@ -4,8 +4,8 @@ This document describes the PostgreSQL database behind TaskFlow: its tables, rel
 migrations and risks. The source of truth is
 [schema.prisma](../backend/prisma/schema.prisma) and the [migrations](../backend/prisma/migrations).
 
-> The migration `20261226140000_add_users_and_ownership` is **prepared but has not been run on any real database**. Until then, the
-> real databases have only the tables and columns of the first migration, and the current code does not work with them.
+> Both migrations ran on `taskflow_auth_preview` (preview) and `neondb` (production).
+> Prisma reported both databases up to date. Verify the branch and database name together when investigating errors.
 
 ## Contents
 
@@ -322,7 +322,7 @@ row an owner. After it, the old code can no longer create categories, so deploy 
 1. Create a restore point or a separate Neon branch, and practise there first.
 2. Set `DATABASE_URL` in your terminal to the **direct** address of the intended branch.
 3. Look at the history without changing anything: `npx prisma migrate status`.
-4. **If the history is empty although the tables exist** (the state of the preview branch), first check that the tables match the first
+4. **If the history is empty although the tables exist**, first check that the tables match the first
    migration. These commands only read:
 
    ```bash
@@ -364,10 +364,8 @@ and start again. When no record without an owner is left in any database, a late
 
 ## Risk: existing tables with an empty migration history
 
-The preview database is in this state. It was created with Neon's **schema-only branching**, which copies the
-tables but not their rows. Its migration history was empty when it was inspected on 26 December 2026.
-
-So the tables exist, but Prisma has no record of how they were made.
+The original schema-only preview database had tables without migration history. This example concerns that earlier
+database. The active preview database `taskflow_auth_preview` received both migrations normally.
 
 | What Prisma sees | What is true |
 | --- | --- |
@@ -398,7 +396,7 @@ review the [Prisma guide to baselining an existing database](https://www.prisma.
 6. If they do not match, stop and understand the difference first.
 7. Repeat the checked steps on the real database, using the direct address.
 
-The migration history of the development and production branches has not been verified in this repository.
+Production migration status was checked after deployment of the schema. Verify local development separately.
 Check each one separately.
 
 ## Environments and Neon branches
@@ -406,8 +404,8 @@ Check each one separately.
 | Neon branch | Used for | Verified state |
 | --- | --- | --- |
 | Development | Local work | Exists |
-| Preview | Vercel preview deployments | Exists. Created as schema-only. Creating and completing a task was verified. |
-| Production | The future production release | Exists. The application has not been released to production. |
+| Preview | Vercel preview deployments | `taskflow_auth_preview` has both migrations and was used for sign-in testing. |
+| Production | Vercel production | `neondb` has both migrations. Login and task loading passed manual checks. |
 
 Check that each environment uses the correct branch URL before writing data. A preview with production credentials could change real tasks.
 
@@ -435,8 +433,7 @@ PostgreSQL may still finish the work.
 
 ## Backup and recovery
 
-No backup or restore process is defined in this repository, and no restore has been tested. Before a
-production release:
+The release evidence contains no restore drill. The outstanding recovery checks are listed below.
 
 - [ ] Check how far back the current Neon plan can restore data.
 - [ ] Practise a restore on a separate branch.

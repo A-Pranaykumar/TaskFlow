@@ -2,8 +2,7 @@
 
 This document describes how TaskFlow protects data today, which protections are missing, and how to report a problem.
 
-> **Current state:** the Google login and private task lists are implemented and tested with fake data, but **not deployed yet**. Keep
-> deployments behind Vercel Authentication until the [open points](#known-security-limitations) are solved.
+> TaskFlow deployed Google sign-in and private lists at `33b0a48`. See the [remaining checks](#known-security-limitations).
 
 ## Contents
 
@@ -40,7 +39,7 @@ There is no guaranteed response time and no reward program.
 
 ## Supported versions
 
-There is no formal release. Only the latest state of the active development branch is maintained. Older commits receive no security fixes.
+The first production deployment used `main` at `33b0a48`. Older commits receive no security fixes.
 
 ## Protection at a glance
 
@@ -52,11 +51,11 @@ There is no formal release. Only the latest state of the active development bran
 | CORS allowlist | Implemented | `settings.js`, `app.js` |
 | General error messages | Implemented | `errorHandler.js` |
 | Time limits | Implemented | `settings.js`, `api.js` |
-| Vercel Authentication | Enabled for All Deployments | Vercel dashboard |
-| Rate limiting | **Observes only** | Vercel firewall |
-| Login and sessions | Implemented, not deployed yet | `authController.js`, `sessions.js` |
-| Task ownership | Implemented, not deployed yet | `requireUser.js` and every controller |
-| Protection against forged requests | Implemented, not deployed yet | `csrfProtection.js`, `cookies.js` |
+| Deployment access | Public production login page. Check preview protection in Vercel. | Vercel dashboard |
+| Rate limiting | HTTP 429 action enabled | Vercel firewall |
+| Login and sessions | Deployed | `authController.js`, `sessions.js` |
+| Task ownership | Deployed | `requireUser.js` and every controller |
+| Protection against forged requests | Deployed | `csrfProtection.js`, `cookies.js` |
 
 ## Login and sessions
 
@@ -183,13 +182,13 @@ Vercel Authentication and an application login solve different problems:
 | Known to the backend code | No | Yes |
 | Separates the tasks of different people | **No** | Yes, together with ownership checks |
 
-During development a visitor passes both, one after the other. Vercel's protection depends on a dashboard setting. Bypass links and automation secrets skip it and must be treated like passwords.
+A protected preview may require both logins. Bypass links and automation secrets must be treated like passwords.
 
 ## Rate limiting
 
 A firewall rule in Vercel counts requests to `/api/`: 100 per 60 seconds per IP address.
 
-| | Monitoring (now) | Enforcement (pending) |
+| | Monitoring | Enforcement (configured) |
 | --- | --- | --- |
 | Firewall action | Log | Too Many Requests (429) |
 | Requests over the configured limit | Recorded and **allowed** | Refused |
@@ -203,7 +202,7 @@ Counting by IP address has limits. Several people can share one address, and an 
 - The preview branch was created as schema-only, without copied tasks.
 - The browser never receives a database address.
 - The current tests use a mock Prisma client and a dummy database URL. See [TESTING.md](docs/TESTING.md#test-isolation-and-safety).
-- The rights of the database user were not checked. Before production, the application should use a user that has only the rights it needs.
+- Verify that the production database role has only the permissions it needs.
 
 ## Dependencies
 
@@ -220,8 +219,8 @@ code. Do not run `npm audit fix --force` without reviewing the changes. No autom
 
 | Limitation | Consequence |
 | --- | --- |
-| Login not checked in a real deployment | Cookies, headers and Google's popup are only tested with fakes |
-| Firewall only observes | Too many requests are not stopped, including login attempts |
+| Mobile sign-in interruption reported | A successful repeat test leaves the original cause open |
+| Firewall recovery tested with simulated responses | End-to-end verification on an isolated preview remains open |
 | No list of active sessions | A user cannot sign out a lost device. Its session ends after 30 days at the latest. |
 | Users cannot delete their account | It must be done by hand in the database |
 | No record of changes | It is not possible to see who changed what |

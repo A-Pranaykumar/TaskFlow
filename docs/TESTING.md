@@ -192,8 +192,22 @@ because no test combined two failures. This is fixed and tested now.
 
 ## Verified historical results
 
-The project owner measured these results manually on 26 December 2026, at commit `8ae39d1`. They describe **that commit only** and were not
-measured again for this document.
+### Production release 33b0a48
+
+Both suites ran on the release archive with Node 24 and `npm run test:coverage -- --maxWorkers=2`.
+Prisma Client generation, the Vite production build, lint and formatting checks passed.
+
+| Suite | Tests passed | Files | Statements | Branches | Functions | Lines |
+| --- | --- | --- | --- | --- | --- | --- |
+| Backend | 361 | 15 | 100% | 100% | 100% | 100% |
+| Frontend | 563 | 29 | 97.96% | 94.79% | 98.65% | 97.97% |
+
+All 924 tests passed. Percentages apply to files included in each Vitest configuration.
+The suites use a simulated browser, fake network responses and a mock database. Test Google sign-in on devices separately.
+
+### Earlier preview 8ae39d1
+
+The project owner measured the following results on 26 December 2026, before sign-in was added.
 
 | | Backend | Frontend | Together |
 | --- | --- | --- | --- |
