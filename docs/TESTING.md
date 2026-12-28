@@ -325,6 +325,7 @@ Use test data only. Never test with the production database.
 - [ ] Try a company account. The login page must explain why it is refused.
 - [ ] Open a task, delete the session cookie in the developer tools, and type a description. The login page appears. After signing in with
   the same account, the text must be saved.
+- [ ] Open the login page in two tabs and sign in in the first one. The second tab must open the app when you return to it.
 
 **Desktop**
 
@@ -332,6 +333,7 @@ Use test data only. Never test with the production database.
 - [ ] Undo adding, completing and reopening.
 - [ ] Reload the page and check that the changes are still there.
 - [ ] Type `Call mum tomorrow 5pm` and check the recognised date.
+- [ ] In the Today view, remove the suggested day in a new task and type `Call mum tomorrow 5pm`. The date must be recognised.
 - [ ] Create, rename and delete a category. Its tasks must stay.
 - [ ] Add, tick, rename and delete subtasks.
 - [ ] Try search, sorting, every view and folding groups.
@@ -339,6 +341,8 @@ Use test data only. Never test with the production database.
 - [ ] Switch between Light, Dark and System.
 - [ ] Turn off the network in the developer tools, edit a task, turn it on again and press Retry.
 - [ ] Close the tab while an edit is not saved. The browser must warn you.
+- [ ] Stop the backend while a new task is being added. The message must say "may not have been added", and Add task must ask before it sends
+  the task again.
 
 **Save recovery on a protected preview**
 

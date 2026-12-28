@@ -92,6 +92,9 @@ describe("SaveIndicator", () => {
     const user = userEvent.setup();
     const onRetry = vi.fn();
     render(<SaveIndicator status="error" onRetry={onRetry} />);
+    // The change may have been saved, for example when only the answer got lost.
+    expect(screen.getByRole("status")).toHaveTextContent("Not confirmed");
+    expect(screen.getByRole("status")).not.toHaveTextContent("Not saved");
 
     await user.click(screen.getByRole("button", { name: "Retry" }));
 

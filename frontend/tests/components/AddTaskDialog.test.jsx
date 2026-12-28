@@ -181,6 +181,127 @@ describe("the due date", () => {
     expect(onCreate).toHaveBeenCalledWith({ title: "Buy milk", dueDate: END_OF_TOMORROW });
   });
 
+  describe("after removing a date that was not typed", () => {
+    const TODAY = "2026-12-25";
+    const TOMORROW = "2026-12-26";
+
+    test.each([
+      ["the Today switch", TODAY, "Today"],
+      ["the date button", TODAY, /Remove the due date/],
+      ["the Tomorrow switch", TOMORROW, "Tomorrow"],
+    ])("typed dates are still found (%s)", async (description, defaultDateKey, buttonName) => {
+      const { user, onCreate } = renderDialog({ defaultDateKey });
+
+      await user.click(getButton(buttonName));
+      await user.keyboard("Call mum tomorrow 5pm");
+      expect(getButton(/^Due Tomorrow, 5:00\sPM/)).toBeInTheDocument();
+      await user.keyboard("{Enter}");
+
+      expect(onCreate).toHaveBeenCalledWith({
+        title: "Call mum",
+        dueDate: "2026-12-26T11:30:00.000Z",
+      });
+    });
+
+    test("they are also found when the name was typed before", async () => {
+      const { user, onCreate } = renderDialog({ defaultDateKey: TODAY });
+
+      await user.keyboard("Buy milk");
+      await user.click(getButton("Today"));
+      await user.keyboard(" tomorrow{Enter}");
+
+      expect(onCreate).toHaveBeenCalledWith({ title: "Buy milk", dueDate: END_OF_TOMORROW });
+    });
+
+    test("they are also found after choosing and removing another day", async () => {
+      const { user, onCreate } = renderDialog({ defaultDateKey: TOMORROW });
+
+      await user.click(getButton("Choose date and time"));
+      fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2027-01-03" } });
+      await user.click(getButton(/Remove the due date/));
+      // Without a day, a time means today.
+      await user.keyboard("Call mum 5pm{Enter}");
+
+      expect(onCreate).toHaveBeenCalledWith({
+        title: "Call mum",
+        dueDate: "2026-12-25T11:30:00.000Z",
+      });
+    });
+
+    test("a typed date can be removed as well, and its words stay", async () => {
+      const { user, onCreate } = renderDialog({ defaultDateKey: TODAY });
+
+      await user.click(getButton("Today"));
+      await user.keyboard("Write about tomorrow");
+      await user.click(getButton(/^Due Tomorrow/));
+      await user.keyboard("{Enter}");
+
+      expect(onCreate).toHaveBeenCalledWith({ title: "Write about tomorrow", dueDate: null });
+    });
+
+    test("the task has no date when none is typed", async () => {
+      const { user, onCreate } = renderDialog({ defaultDateKey: TODAY });
+
+      await user.click(getButton("Today"));
+      await user.keyboard("Buy milk{Enter}");
+
+      expect(onCreate).toHaveBeenCalledWith({ title: "Buy milk", dueDate: null });
+    });
+  });
+
+  describe("after removing a date that was typed", () => {
+    test.each(["Write about today", "Write about 5pm", "Write about tomorrow 5pm"])(
+      '"%s" stays the name, also while typing on',
+      async (text) => {
+        const { user, onCreate } = renderDialog();
+
+        await user.keyboard(text);
+        await user.click(getButton(/Remove the due date/));
+        await user.keyboard(" again{Enter}");
+
+        expect(onCreate).toHaveBeenCalledWith({ title: `${text} again`, dueDate: null });
+      }
+    );
+
+    test("a day chosen later wins, and the words still stay", async () => {
+      const { user, onCreate } = renderDialog();
+
+      await user.keyboard("Write about today");
+      await user.click(getButton("Today"));
+      await user.click(getButton("Tomorrow"));
+      await user.keyboard("{Enter}");
+
+      expect(onCreate).toHaveBeenCalledWith({
+        title: "Write about today",
+        dueDate: END_OF_TOMORROW,
+      });
+    });
+
+    test("clearing the field starts again with recognition", async () => {
+      const { user, onCreate, input } = renderDialog();
+
+      await user.keyboard("Write about today");
+      await user.click(getButton(/Remove the due date/));
+      await user.clear(input);
+      await user.keyboard("Buy milk tomorrow{Enter}");
+
+      expect(onCreate).toHaveBeenCalledWith({ title: "Buy milk", dueDate: END_OF_TOMORROW });
+    });
+  });
+
+  test("the newest choice wins between typing and the date field", async () => {
+    const { user, onCreate, input } = renderDialog();
+    await user.keyboard("Buy milk tomorrow");
+    await user.click(getButton("Choose date and time"));
+
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2027-01-03" } });
+    expect(getButton(/^Due 3 Jan 2027/)).toBeInTheDocument();
+
+    await user.clear(input);
+    await user.type(input, "Buy milk today{Enter}");
+    expect(onCreate).toHaveBeenCalledWith({ title: "Buy milk", dueDate: END_OF_TODAY });
+  });
+
   test("starts with the day of the current view", async () => {
     const { user, onCreate } = renderDialog({ defaultDateKey: "2026-12-25" });
     expect(getButton("Today")).toHaveAttribute("aria-pressed", "true");

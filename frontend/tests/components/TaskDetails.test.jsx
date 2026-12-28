@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { describe, expect, test, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import TaskDetails from "../../src/components/TaskDetails.jsx";
 import { makeCategory, makeTask } from "../helpers/testData.js";
@@ -185,6 +186,133 @@ describe("buttons", () => {
     renderDetails({ task: makeTask({ status: "COMPLETED" }) });
 
     expect(screen.getByRole("button", { name: "Reopen" })).toBeInTheDocument();
+  });
+});
+
+// The list was loaded again, or an answer contained a change from another device.
+describe("a newer version from another device", () => {
+  const original = makeTask({
+    title: "Buy milk",
+    description: "One bottle",
+    dueDate: "2026-12-26T12:00:00.000Z",
+  });
+
+  // Works like the real app: every edit immediately becomes part of the task.
+  // receive() acts as if the server sent other values.
+  function renderLiveDetails(task = original) {
+    let receive;
+    const onSave = vi.fn();
+    function LiveDetails() {
+      const [currentTask, setCurrentTask] = useState(task);
+      function change(changes) {
+        setCurrentTask((current) => ({ ...current, ...changes }));
+      }
+      receive = (changes) => act(() => change(changes));
+      return (
+        <TaskDetails
+          task={currentTask}
+          categories={[]}
+          now={NOW}
+          errorMessage=""
+          subtaskActions={{}}
+          onSave={(changes, delay) => {
+            onSave(changes, delay);
+            change(changes);
+          }}
+          onRestoreTitle={(title) => change({ title })}
+        />
+      );
+    }
+    render(<LiveDetails />);
+    return { user: userEvent.setup(), onSave, receive: (changes) => receive(changes) };
+  }
+
+  test("appears in all fields, and the next edit continues with it", async () => {
+    const { user, onSave, receive } = renderLiveDetails();
+
+    receive({
+      title: "Buy oat milk",
+      description: "Two bottles",
+      dueDate: "2026-12-28T03:30:00.000Z",
+    });
+
+    expect(screen.getByLabelText("Task name")).toHaveValue("Buy oat milk");
+    expect(screen.getByLabelText("Description")).toHaveValue("Two bottles");
+    expect(screen.getByLabelText("Due date")).toHaveValue("2026-12-28");
+    expect(screen.getByLabelText("Time")).toHaveValue("09:00");
+
+    await user.type(screen.getByLabelText("Description"), "!");
+    expect(onSave).toHaveBeenLastCalledWith({ description: "Two bottles!" }, TYPING_DELAY);
+  });
+
+  test("only changes the fields that are different", async () => {
+    const { user, receive } = renderLiveDetails();
+    // The space at the end is not saved, but must not disappear while typing.
+    await user.type(screen.getByLabelText("Description"), " and ");
+
+    receive({ title: "Buy oat milk" });
+
+    expect(screen.getByLabelText("Task name")).toHaveValue("Buy oat milk");
+    expect(screen.getByLabelText("Description")).toHaveValue("One bottle and ");
+  });
+
+  test("also removes a description and a date", () => {
+    const { receive } = renderLiveDetails();
+
+    receive({ description: null, dueDate: null });
+
+    expect(screen.getByLabelText("Description")).toHaveValue("");
+    expect(screen.getByLabelText("Due date")).toHaveValue("");
+    expect(screen.getByLabelText("Time")).toHaveValue("");
+  });
+
+  test("does not fill a name field that the user has just emptied", async () => {
+    const { user, onSave, receive } = renderLiveDetails();
+    const nameField = screen.getByLabelText("Task name");
+    await user.clear(nameField);
+
+    receive({ title: "Buy oat milk" });
+    expect(nameField).toHaveValue("");
+
+    // The newest name returns, not the one from before.
+    await user.tab();
+    expect(nameField).toHaveValue("Buy oat milk");
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  test("is the name that returns after erasing everything", async () => {
+    const { user, receive } = renderLiveDetails();
+    const nameField = screen.getByLabelText("Task name");
+    // The user is in the middle of erasing when the new name arrives.
+    await user.type(nameField, "{Backspace}");
+    receive({ title: "Buy oat milk" });
+
+    await user.type(nameField, "{Backspace}");
+    await user.clear(nameField);
+    await user.tab();
+
+    expect(nameField).toHaveValue("Buy oat milk");
+  });
+
+  test("does not replace a date that is still being typed", () => {
+    const { receive } = renderLiveDetails();
+    changeField("Due date", "0002-12-30");
+
+    receive({ dueDate: "2026-12-28T03:30:00.000Z" });
+    expect(screen.getByLabelText("Due date")).toHaveValue("0002-12-30");
+
+    // An unfinished date is never saved, so leaving the field shows the newest one.
+    fireEvent.blur(screen.getByLabelText("Due date"));
+    expect(screen.getByLabelText("Due date")).toHaveValue("2026-12-28");
+    expect(screen.getByLabelText("Time")).toHaveValue("09:00");
+  });
+
+  test("is not confused with the user's own choice of 23:59", () => {
+    renderLiveDetails();
+
+    changeField("Time", "23:59");
+
+    expect(screen.getByLabelText("Time")).toHaveValue("23:59");
   });
 });
 

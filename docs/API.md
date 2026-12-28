@@ -139,6 +139,7 @@ Files: [authRoutes.js](../backend/src/routes/authRoutes.js),
 ### GET /api/auth/nonce
 
 Returns a random value for the next login and stores it in a cookie for one hour. Google writes it into the ID token.
+Asking again before it was used returns the same value and starts a new hour. Every login attempt uses it up.
 
 ```json
 { "success": true, "data": { "nonce": "RANDOM-VALUE" } }
@@ -169,6 +170,9 @@ Returns the signed-in user in the same format, or 401.
 ### POST /api/auth/logout
 
 Deletes the session and its cookie. Also returns 200 when nobody is signed in.
+
+If `X-TaskFlow-User` names somebody else than the user of the session, the answer is also 200, but the session and its cookie stay.
+Another tab has then signed in with another account, which already ended the session of the page that asks.
 
 ## Tasks
 
@@ -331,7 +335,7 @@ Errors: 400 `Validation failed`, 400 `Category not found`. If the category disap
 answer is 400 `A related record does not exist`.
 
 > POST is not repeatable without consequences: sending it twice creates two tasks. The API has no protection
-> against duplicates. After a timeout, check the list before submitting again.
+> against duplicates. After a timeout, a broken connection or an answer of 500 or higher, check the list before submitting again.
 
 ### PATCH /api/tasks/:id
 

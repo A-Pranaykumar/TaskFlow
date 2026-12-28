@@ -65,7 +65,10 @@ All examples use Friday, 25 December 2026, 12:00 in India as "now".
 - Every user has a private list of tasks and categories. Nobody else sees them.
 - A login lasts 30 days in the same browser, also after a reload.
 - The round button in the top right corner shows the user's initials. Its menu contains the name, the email address and **Sign out**. If something
-  is not saved yet, TaskFlow asks first.
+  is not saved yet or is still being sent, TaskFlow asks first.
+- The login page also works when it was open for hours or in several tabs. After signing in in one tab, the others continue by themselves when
+  you return to them. A tab that still shows another account stays on the login page and keeps its unsaved edits.
+- Signing out in an old tab does not sign out another account that has signed in since then in another tab.
 - When the login ends while the app is open, the login page appears. Unsaved edits are kept and saved after signing in again with the **same**
   account. With another account they are discarded.
 - Tasks from before the login existed belong to nobody and are hidden until the project owner
@@ -101,8 +104,8 @@ date shows "Please check the date."
 
 **Errors:** the window keeps the text. The page also shows `"Call mum" was not added.` with **Edit again** and
 **Discard**. The draft stays until the task is added or you press **Discard**, also when you open it again and close the window.
-If the answer never arrived or could not be read, the message says that the task may already be in your list. Check the list before you
-submit again. Reloading the page loses the draft, so the browser warns you first.
+If the connection broke, the server had a problem or the answer could not be read, the task may have been added after all. The message then
+says so, the list is loaded again, and adding the same task again needs a confirmation. Reloading the page loses the draft, so the browser warns you first.
 
 **Source:** [AddTaskDialog.jsx](../frontend/src/components/AddTaskDialog.jsx), [App.jsx](../frontend/src/App.jsx)
 
@@ -126,7 +129,9 @@ submit again. Reloading the page loses the draft, so the browser warns you first
 
 - It understands the English words "today" and "tomorrow", and times such as `5pm`, `5:30 pm` and `17:30`.
 - A time without a day means today. In the Tomorrow view, it means tomorrow.
-- The recognised date appears as a button. Press it to remove the date and keep the words in the name.
+- The recognised date appears as a button. Press it to remove the date and keep the words in the name. Typed dates are then ignored until you
+  clear the field. The buttons and date fields still work.
+- Removing a day that was not typed, such as the suggestion of the Today view, does not turn the recognition off.
 - If a button and typed text disagree, the newest choice wins.
 
 **Trade-offs.** The recognition uses simple text patterns. That makes it predictable, but not intelligent:
@@ -190,6 +195,7 @@ Consequences:
   also when you erased it letter by letter. A half-erased name that was already saved is replaced by the full one.
 - Line breaks in pasted names become spaces.
 - Closing the details during the 600 ms does not lose the edit.
+- When the list is loaded again while the details are open, fields without an unsaved edit show the newest version.
 
 **Errors:** see [Error recovery and retry](#error-recovery-and-retry).
 
@@ -415,10 +421,11 @@ top.
 | --- | --- |
 | Saving… | An edit is waiting or on its way |
 | Saved | The server confirmed it. Disappears after 2.5 seconds. |
-| Not saved, with Retry | The edit could not be saved yet. It is kept. |
-| Not saved, without Retry | The server refused the edit, so it was undone |
+| Not confirmed, with Retry | The server has not confirmed the edit. It is kept, and Retry sends the same values again. |
+| Not saved | The server refused the edit, so it was undone |
 
-The browser warns before you close the tab while an edit is not saved, or while a new task that could not be added is still on the page.
+The browser warns before you close the tab while an edit is not saved, while another change is still being sent, or while a new task that
+could not be added is still on the page.
 
 **Source:** [SaveIndicator.jsx](../frontend/src/components/SaveIndicator.jsx),
 [useTaskData.js](../frontend/src/hooks/useTaskData.js)
@@ -432,13 +439,15 @@ Edits to a task and ticks on a subtask appear immediately, before the server ans
 
 | Situation | What you see | Your edit |
 | --- | --- | --- |
-| No connection or server error | "Some changes aren't saved yet." with Retry | Kept |
-| No answer within 15 seconds, or an unreadable answer | The same message | Kept. The change may already be saved, so the list is loaded again. |
+| No network on your device | "Some changes may not be saved yet." with Retry | Kept. It was not sent. |
+| The connection breaks, a server error, no answer within 15 seconds, or an unreadable answer | The same message | Kept. The change may already be saved, so the list is loaded again. |
 | Not signed in (401) or not allowed (403) | The same message with the reason | Kept. It is only sent again when you press Retry or edit the task. |
 | The server refuses the edit | "A change couldn't be saved." with the reason | Undone |
+| The chosen category was deleted on another device | "A change couldn't be saved." with "Category not found" | Only the category is undone. All other fields are saved. |
 | A part of the page crashes | "Something went wrong" with a reload button | Saved tasks are safe |
 
-TaskFlow can refresh the list after a timeout. Before submitting a new task again, check whether it appeared.
+For new tasks, subtasks, categories and deletions, the message says "was not" only when that is certain, and otherwise "may not have been".
+TaskFlow never repeats a change by itself. It loads the list again, so you can check whether the change has arrived.
 
 **Source:** [api.js](../frontend/src/api/api.js), [ErrorBoundary.jsx](../frontend/src/components/ErrorBoundary.jsx)
 

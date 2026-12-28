@@ -44,16 +44,19 @@ function getSavedSortOption() {
   return isValid ? savedValue : "dueTime";
 }
 
+// Never says that a change failed when the server may have saved it after all.
+function getWasNot(error) {
+  return error.isUncertain ? "may not have been" : "was not";
+}
+
 // The message for a new task that could not be added.
 function getFailedTaskMessage(failedTask, tasks) {
-  if (!failedTask.isUncertain) {
-    return `"${failedTask.title}" was not added.`;
-  }
-  // We never got a clear answer, so the server may have added it.
+  // Without a clear answer, the server may have added it.
   const isInList = tasks.some((task) => task.title === failedTask.title);
-  return isInList
-    ? `"${failedTask.title}" may already be in your list.`
-    : `"${failedTask.title}" may not have been added.`;
+  if (failedTask.isUncertain && isInList) {
+    return `"${failedTask.title}" may already be in your list.`;
+  }
+  return `"${failedTask.title}" ${getWasNot(failedTask)} added.`;
 }
 
 // user: { id, email, name }. The app shows only the tasks of this user.
@@ -135,7 +138,8 @@ function App({ user, signInCount, onSignOut }) {
   const hasFailedSaves = Object.values(data.saveStatuses).includes("error");
 
   // Explains why edits are not saved yet.
-  let unsavedDetail = "Check your connection. Your edits are kept on this page.";
+  let unsavedDetail =
+    "The server has not confirmed them. Check your connection. Your edits are kept on this page.";
   const waitReason = data.rateLimitMessage || data.accessMessage;
   if (waitReason) {
     unsavedDetail = `${waitReason} Your edits are kept on this page.`;
@@ -167,11 +171,12 @@ function App({ user, signInCount, onSignOut }) {
 
   // Runs a change that a window asked for. The window shows an error itself, but the user
   // may have closed it before the answer arrived. So the error is shown on the page as well.
-  async function runWithNotice(action, failureMessage) {
+  // getFailureMessage receives the error and returns the message.
+  async function runWithNotice(action, getFailureMessage) {
     try {
       return await action();
     } catch (error) {
-      showNotice({ type: "error", message: failureMessage, detail: error.message });
+      showNotice({ type: "error", message: getFailureMessage(error), detail: error.message });
       throw error;
     }
   }
@@ -309,6 +314,29 @@ function App({ user, signInCount, onSignOut }) {
     setSelectedTaskId(null);
   }
 
+  // An earlier attempt may have worked, so adding the task again could create a second copy.
+  // Ends when the user confirms, and throws an error when the user cancels.
+  function confirmAddAgain(title) {
+    // Show whether the task has arrived. This only reads the list.
+    data.reloadQuietly();
+
+    return new Promise((resolve, reject) => {
+      setConfirmDialog({
+        title: "Add this task again?",
+        message: `"${title}" may already be in your list. Adding it again could create a second copy.`,
+        confirmLabel: "Add again",
+        onConfirm: resolve,
+        onCancel: () => reject(new Error("The task was not added again. Check your list first.")),
+      });
+    });
+  }
+
+  function closeConfirmDialog() {
+    // After confirming, the promise above is already done and ignores this.
+    confirmDialog?.onCancel?.();
+    setConfirmDialog(null);
+  }
+
   // Called by the "New task" window. The error is thrown again so the window can show it.
   async function handleCreateTask({ title, dueDate }) {
     const taskData = { title };
@@ -320,6 +348,14 @@ function App({ user, signInCount, onSignOut }) {
     // so trying again never makes a second entry.
     const { draft, openCount } = addTaskDialog;
     const failedTaskId = draft ? draft.id : openCount;
+
+    const mayBeAddedAlready = failedTasks.some((task) => {
+      return task.isUncertain && (task.id === failedTaskId || task.title === title);
+    });
+    if (mayBeAddedAlready) {
+      await confirmAddAgain(title);
+    }
+
     // Hide it while we wait, so it can't be sent twice. It is only removed after a success.
     setFailedTasks((current) =>
       current.map((task) => (task.id === failedTaskId ? { ...task, isSending: true } : task))
@@ -371,7 +407,8 @@ function App({ user, signInCount, onSignOut }) {
     try {
       await data.deleteTask(task.id);
     } catch (error) {
-      showNotice({ type: "error", message: "Couldn't undo.", detail: error.message });
+      const message = error.isUncertain ? "Undo may not have worked." : "Couldn't undo.";
+      showNotice({ type: "error", message, detail: error.message });
     }
   }
 
@@ -438,18 +475,20 @@ function App({ user, signInCount, onSignOut }) {
   }
 
   async function handleSaveCategory(categoryData) {
-    const failureMessage = `Category "${categoryData.name}" was not saved.`;
+    function getFailureMessage(error) {
+      return `Category "${categoryData.name}" ${getWasNot(error)} saved.`;
+    }
 
     if (categoryDialog.category) {
       const categoryId = categoryDialog.category.id;
-      await runWithNotice(() => data.updateCategory(categoryId, categoryData), failureMessage);
+      await runWithNotice(() => data.updateCategory(categoryId, categoryData), getFailureMessage);
       return;
     }
 
     // A new category is immediately used for the task that is open.
     const newCategory = await runWithNotice(
       () => data.createCategory(categoryData),
-      failureMessage
+      getFailureMessage
     );
     if (selectedTaskId) {
       data.saveTaskChanges(selectedTaskId, { categoryId: newCategory.id });
@@ -479,14 +518,15 @@ function App({ user, signInCount, onSignOut }) {
     if (data.hasUnsavedWork || failedTasks.length > 0) {
       setConfirmDialog({
         title: "Sign out without saving?",
-        message: "Some changes aren't saved yet. They will be lost when you sign out now.",
+        message: "Some changes may not be saved yet. They could be lost when you sign out now.",
         confirmLabel: "Sign out",
         onConfirm: onSignOut,
       });
       return;
     }
 
-    runWithNotice(onSignOut, "You are still signed in.").catch(() => {
+    // The answer may have got lost after signing out had worked. Trying again does no harm.
+    runWithNotice(onSignOut, () => "You may still be signed in.").catch(() => {
       // The message on the page already explains it.
     });
   }
@@ -586,7 +626,7 @@ function App({ user, signInCount, onSignOut }) {
                 {hasFailedSaves && (
                   <Notice
                     type="error"
-                    message="Some changes aren't saved yet."
+                    message="Some changes may not be saved yet."
                     detail={unsavedDetail}
                     actions={[{ label: "Retry", onClick: data.retryFailedSaves }]}
                   />
@@ -686,22 +726,22 @@ function App({ user, signInCount, onSignOut }) {
               create: (title) =>
                 runWithNotice(
                   () => data.createSubtask(selectedTask.id, title),
-                  `Subtask "${title}" was not added.`
+                  (error) => `Subtask "${title}" ${getWasNot(error)} added.`
                 ),
               toggle: (subtask) =>
                 runWithNotice(
                   () => data.toggleSubtask(selectedTask.id, subtask),
-                  `Subtask "${subtask.title}" was not changed.`
+                  (error) => `Subtask "${subtask.title}" ${getWasNot(error)} changed.`
                 ),
               rename: (subtask, title) =>
                 runWithNotice(
                   () => data.renameSubtask(selectedTask.id, subtask, title),
-                  `Subtask was not renamed to "${title}".`
+                  (error) => `Subtask ${getWasNot(error)} renamed to "${title}".`
                 ),
               remove: (subtask) =>
                 runWithNotice(
                   () => data.deleteSubtask(selectedTask.id, subtask),
-                  `Subtask "${subtask.title}" was not deleted.`
+                  (error) => `Subtask "${subtask.title}" ${getWasNot(error)} deleted.`
                 ),
             }}
           />
@@ -718,7 +758,7 @@ function App({ user, signInCount, onSignOut }) {
         onDelete={requestDeleteCategory}
       />
 
-      <ConfirmDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
+      <ConfirmDialog dialog={confirmDialog} onClose={closeConfirmDialog} />
     </MotionConfig>
   );
 }

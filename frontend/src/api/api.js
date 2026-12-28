@@ -19,6 +19,7 @@ const REQUEST_TIMEOUT = 15000;
 
 // Added to the message when a change may have reached the database.
 const MAY_BE_SAVED = "The change may still have been saved, so check before trying again.";
+const CANNOT_REACH_SERVER = "Can't reach the server. Check your connection and try again.";
 
 // A custom error so components can show the server's message to the user.
 export class ApiError extends Error {
@@ -43,21 +44,20 @@ export class ApiError extends Error {
   }
 }
 
-function createTimeoutError(method) {
-  const advice = method === "GET" ? "Please try again." : MAY_BE_SAVED;
+// isWrite: the request can create, change or delete something.
+function createTimeoutError(isWrite) {
+  const advice = isWrite ? MAY_BE_SAVED : "Please try again.";
   return new ApiError(`The server took too long to answer. ${advice}`, 0, [], {
     isTimeout: true,
     isUncertain: true,
   });
 }
 
-// The server could not be reached, or the connection broke while the answer was arriving.
-function createConnectionError(method, hasAnswerStarted) {
-  let message = "Can't reach the server. Check your connection and try again.";
-  if (hasAnswerStarted && method !== "GET") {
-    message = `The connection broke. ${MAY_BE_SAVED}`;
-  }
-  return new ApiError(message, 0, [], { isUncertain: hasAnswerStarted });
+// The server could not be reached, or the connection broke later. The browser doesn't tell us
+// which one, so the server may have received a change even when no answer arrived.
+function createConnectionError(isWrite, hasAnswerStarted) {
+  const message = isWrite ? `The connection broke. ${MAY_BE_SAVED}` : CANNOT_REACH_SERVER;
+  return new ApiError(message, 0, [], { isUncertain: isWrite || hasAnswerStarted });
 }
 
 // These statuses don't say that something is wrong with the change itself:
@@ -65,7 +65,7 @@ function createConnectionError(method, hasAnswerStarted) {
 const NOT_A_REFUSAL = [401, 403, 408, 429];
 
 // Makes an error from an answer that is not a usable success.
-function createAnswerError(method, status, payload) {
+function createAnswerError(isWrite, status, payload) {
   // Other answers can come from the hosting platform or a firewall. They may contain
   // HTML or internal details, so their text is never shown.
   const isFromBackend = payload?.success === false;
@@ -74,7 +74,10 @@ function createAnswerError(method, status, payload) {
   const isRefused =
     isFromBackend && status >= 400 && status < 500 && !NOT_A_REFUSAL.includes(status);
   // 504 means that a server in between stopped waiting for our backend.
-  const isUncertain = status === 504 || (isSuccessStatus && !isFromBackend);
+  // After any other server problem, a change can still have reached the database: our backend
+  // stops waiting for a slow query, but PostgreSQL may finish it.
+  const isUncertain =
+    status === 504 || (isSuccessStatus && !isFromBackend) || (isWrite && status >= 500);
   const isSignedOut = isFromBackend && status === 401;
 
   let message = `Request failed (${status})`;
@@ -88,14 +91,17 @@ function createAnswerError(method, status, payload) {
       "You are not signed in, or your session has ended. Sign in again in another tab, then try again.";
   } else if (status === 403 && !isFromBackend) {
     message = "You don't have permission to do this.";
+  } else if (isUncertain && isWrite) {
+    const problem = isFromBackend
+      ? "Something went wrong on the server."
+      : "The server's answer could not be read.";
+    message = `${problem} ${MAY_BE_SAVED}`;
   } else if (isFromBackend && Array.isArray(payload.errors) && payload.errors.length > 0) {
     // Validation errors: show the first one, it is the most useful to read.
     message = payload.errors[0];
     details = payload.errors;
   } else if (isFromBackend && payload.message) {
     message = payload.message;
-  } else if (isUncertain && method !== "GET") {
-    message = `The server's answer could not be read. ${MAY_BE_SAVED}`;
   }
 
   return new ApiError(message, status, details, { isRefused, isUncertain, isSignedOut });
@@ -184,12 +190,22 @@ function isRecord(data) {
 // The one place where fetch() is called.
 // Every backend response looks like { success, data?, message?, errors? }.
 // options.isExpectedData checks "data", so an incomplete answer never counts as saved.
+// options.isRepeatable: a POST that changes no tasks and can be repeated without harm, so its
+// errors don't warn about saved changes.
 async function request(path, options = {}) {
   if (Date.now() < cooldownEndsAt) {
     throw createRateLimitError();
   }
 
   const method = options.method || "GET";
+  const isWrite = method !== "GET" && !options.isRepeatable;
+
+  // Without a network, a change is not even sent. So this is the only connection problem
+  // after which we know that nothing was saved.
+  if (isWrite && !navigator.onLine) {
+    throw new ApiError(CANNOT_REACH_SERVER, 0, []);
+  }
+
   const session = currentSession;
   const fetchOptions = {
     method,
@@ -227,9 +243,9 @@ async function request(path, options = {}) {
     }
   } catch {
     if (controller.signal.aborted) {
-      throw createTimeoutError(method);
+      throw createTimeoutError(isWrite);
     }
-    throw createConnectionError(method, response !== undefined);
+    throw createConnectionError(isWrite, response !== undefined);
   } finally {
     clearTimeout(timeoutId);
   }
@@ -241,7 +257,7 @@ async function request(path, options = {}) {
 
   const hasExpectedData = !options.isExpectedData || options.isExpectedData(payload?.data);
   if (!response.ok || payload?.success !== true || !hasExpectedData) {
-    const error = createAnswerError(method, response.status, payload);
+    const error = createAnswerError(isWrite, response.status, payload);
     // An answer to an earlier login says nothing about the current one.
     if (error.isSignedOut && session === currentSession) {
       session.onSignedOut?.();
@@ -282,13 +298,14 @@ export async function signIn(credential) {
   const payload = await request("/auth/google", {
     method: "POST",
     body: { credential },
+    isRepeatable: true,
     isExpectedData: isRecord,
   });
   return payload.data;
 }
 
 export async function signOut() {
-  await request("/auth/logout", { method: "POST" });
+  await request("/auth/logout", { method: "POST", isRepeatable: true });
 }
 
 // ------------------------------------------------------

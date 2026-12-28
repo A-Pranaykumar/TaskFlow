@@ -5,6 +5,7 @@ import {
   apiError,
   failToConnect,
   getRequestBodies,
+  setOnline,
   strangeAnswer,
   tooManyRequests,
 } from "../helpers/mockApi.js";
@@ -62,14 +63,14 @@ describe("saving", () => {
     });
 
     await user.click(screen.getByRole("checkbox", { name: "Complete Buy milk" }));
-    expect(await screen.findByText("Some changes aren't saved yet.")).toBeInTheDocument();
+    expect(await screen.findByText("Some changes may not be saved yet.")).toBeInTheDocument();
     // The task stays completed on screen.
     expect(screen.getByRole("region", { name: "Completed" })).toBeInTheDocument();
 
     isOnline = true;
     await user.click(screen.getByRole("button", { name: "Retry" }));
 
-    await waitUntilGone(() => screen.queryByText("Some changes aren't saved yet."));
+    await waitUntilGone(() => screen.queryByText("Some changes may not be saved yet."));
     expect(getRequestBodies(SAVE_TASK)).toEqual([{ status: "COMPLETED" }, { status: "COMPLETED" }]);
   });
 
@@ -210,7 +211,7 @@ describe("too many requests (429)", () => {
     expect(message).toHaveTextContent(/Please wait \d+ seconds.*Your edits are kept on this page/);
     expect(within(details).getByLabelText("Task name")).toHaveValue("Buy milk and bread");
     // The same explanation is on the page behind the details.
-    expect(screen.getByText("Some changes aren't saved yet.")).toBeInTheDocument();
+    expect(screen.getByText("Some changes may not be saved yet.")).toBeInTheDocument();
     expect(screen.queryByText("A change couldn't be saved.")).not.toBeInTheDocument();
 
     waitThirtySeconds();
@@ -302,15 +303,11 @@ describe("too many requests (429)", () => {
 });
 
 test("a task that can't be created stays in the window and can be sent again", async () => {
-  let isOnline = false;
   const { user } = await renderApp({
-    answers: {
-      "POST /tasks": (body) => {
-        return isOnline ? makeTask({ id: "new-task", ...body }) : failToConnect();
-      },
-    },
+    answers: { "POST /tasks": (body) => makeTask({ id: "new-task", ...body }) },
   });
 
+  setOnline(false);
   await user.keyboard("n");
   await user.keyboard("Call mum{Enter}");
   const dialog = screen.getByRole("dialog", { name: "New task" });
@@ -318,7 +315,7 @@ test("a task that can't be created stays in the window and can be sent again", a
   expect(within(dialog).getByLabelText("Task name")).toHaveValue("Call mum");
   expect(screen.getByText('"Call mum" was not added.')).toBeInTheDocument();
 
-  isOnline = true;
+  setOnline(true);
   await user.click(within(dialog).getByRole("button", { name: "Add task" }));
 
   expect(await screen.findByText("Added without a date")).toBeInTheDocument();
@@ -344,11 +341,27 @@ test("a task that can't be deleted stays in the list", async () => {
   expect(within(queryTaskGroup("Today")).getByText("Buy milk")).toBeInTheDocument();
 });
 
+test("subtask messages don't claim more than we know", async () => {
+  const { user } = await renderApp({
+    tasks: [milk],
+    answers: { "POST /tasks/task-1/subtasks": failToConnect },
+  });
+
+  await user.click(screen.getByText("Buy milk"));
+  await user.type(screen.getByLabelText("New subtask"), "Find a bag{Enter}");
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("may still have been saved");
+  expect(screen.getByRole("alert")).not.toHaveTextContent("Couldn't save");
+  expect(screen.getByText('Subtask "Find a bag" may not have been added.')).toBeInTheDocument();
+  expect(getRequestBodies("POST /tasks/task-1/subtasks")).toHaveLength(1);
+});
+
 test("a subtask tick is removed again when saving fails", async () => {
   const { user } = await renderApp({
     tasks: [{ ...milk, subtasks: [makeSubtask({ title: "Find a bag" })] }],
     answers: { "PATCH /subtasks/subtask-1": failToConnect },
   });
+  setOnline(false);
 
   await user.click(screen.getByText("Buy milk"));
   await user.click(screen.getByRole("checkbox", { name: "Find a bag" }));

@@ -18,6 +18,14 @@ function isAlreadyGone(error) {
   return error.isRefused && error.status === 404;
 }
 
+// What our backend answers when the category of a task does not exist (any more).
+// The second one means that it disappeared just before saving.
+const MISSING_CATEGORY_MESSAGES = ["Category not found", "A related record does not exist"];
+
+function isCategoryRefusal(error) {
+  return error.isRefused && MISSING_CATEGORY_MESSAGES.includes(error.message);
+}
+
 // Waits for a delete request. If the record is already gone, for example because it was
 // deleted in another tab, that is exactly what the user wants. So it is not an error.
 async function waitForDeletion(deletion) {
@@ -60,6 +68,8 @@ export function useTaskData(signInCount = 1) {
   const [rateLimitMessage, setRateLimitMessage] = useState("");
   // The same for "not signed in" (401) and "not allowed" (403).
   const [accessMessage, setAccessMessage] = useState("");
+  // How many changes are being sent or wait for their turn, for example ticked subtasks.
+  const [unfinishedWriteCount, setUnfinishedWriteCount] = useState(0);
   // How many changes were refused per task ID. Open text fields use it to reset themselves.
   const [refusalCounts, setRefusalCounts] = useState({});
 
@@ -144,20 +154,36 @@ export function useTaskData(signInCount = 1) {
     };
   }, [loadCounter, signInCount]);
 
+  // Loads the newest data while everything on screen stays visible.
+  function reloadQuietly() {
+    setLoadCounter((count) => count + 1);
+  }
+
   function retryLoading() {
     setLoadStatus("loading");
     setLoadCounter((count) => count + 1);
   }
 
   // Warn before closing the tab while something is not saved yet.
-  const hasUnsavedWork = Object.values(saveStatuses).some((status) => {
+  const hasUnsavedEdits = Object.values(saveStatuses).some((status) => {
     return status === "saving" || status === "error";
   });
+  const hasUnsavedWork = hasUnsavedEdits || unfinishedWriteCount > 0;
   useLeaveWarning(hasUnsavedWork);
 
   // ------------------------------------------------------
   // SMALL HELPERS
   // ------------------------------------------------------
+
+  // Counts a change as unsaved work until it has succeeded or failed.
+  async function countAsUnfinished(change) {
+    setUnfinishedWriteCount((count) => count + 1);
+    try {
+      return await change;
+    } finally {
+      setUnfinishedWriteCount((count) => count - 1);
+    }
+  }
 
   // Every request that changes something on the server goes through this function,
   // so we know when a list that is being loaded may already be outdated.
@@ -171,7 +197,7 @@ export function useTaskData(signInCount = 1) {
     runningWritesRef.current += 1;
 
     try {
-      return await sendRequest();
+      return await countAsUnfinished(sendRequest());
     } catch (error) {
       // The server may still have saved it, for example after a timeout. Load again to find out.
       // Or the record was deleted elsewhere, so our list is outdated.
@@ -276,7 +302,18 @@ export function useTaskData(signInCount = 1) {
         setSaveStatus(taskId, "");
       }
     }
-    showConfirmedTask(taskId);
+
+    // Only this field goes back. Other edits may be on their way to the server right now.
+    const confirmedTask = confirmedTasksRef.current[taskId];
+    if (!confirmedTask) {
+      // A reload can remove the task as well as its category. There is no row to
+      // restore. Any other queued fields still go through the normal save path.
+      return;
+    }
+    const savedValue = confirmedTask[field];
+    updateTaskInState(taskId, (task) => {
+      return applyTaskChanges(task, { [field]: savedValue }, categoriesRef.current);
+    });
   }
 
   // Goes back to an earlier title, after the user erased the title completely.
@@ -300,10 +337,10 @@ export function useTaskData(signInCount = 1) {
 
   // The backend refuses a whole request when its category does not exist.
   // If that is the reason, the other fields wait to be sent without the category.
-  async function keepEditWithoutDeletedCategory(taskId, changes) {
-    // The category may be on its way out right now. Wait until we know.
-    await categoryDeletionRef.current;
-    if (!isMissingCategory(changes.categoryId)) {
+  // We believe the backend and not our own list: the category may have been deleted on
+  // another device, and then our list still contains it.
+  async function keepEditWithoutMissingCategory(taskId, changes, error) {
+    if (!changes.categoryId || !isCategoryRefusal(error)) {
       return false;
     }
 
@@ -318,6 +355,16 @@ export function useTaskData(signInCount = 1) {
       delete unsavedChangesRef.current[taskId];
     }
     showConfirmedTask(taskId);
+
+    // The user may be deleting the category on this page right now. Wait until we know.
+    await categoryDeletionRef.current;
+    if (!deletedCategoryIdsRef.current.includes(changes.categoryId)) {
+      // It disappeared elsewhere. Explain that, and load the real categories.
+      setLoadCounter((count) => count + 1);
+      if (!isDeleting(taskId)) {
+        setRefusedMessage(error.message);
+      }
+    }
     return true;
   }
 
@@ -378,7 +425,7 @@ export function useTaskData(signInCount = 1) {
           break;
         }
 
-        if (await keepEditWithoutDeletedCategory(taskId, changes)) {
+        if (await keepEditWithoutMissingCategory(taskId, changes, error)) {
           result = "";
           continue;
         }
@@ -469,7 +516,7 @@ export function useTaskData(signInCount = 1) {
     const result = subtaskQueueRef.current.then(() => trackWrite(sendRequest));
     // A failed request must not block the ones behind it.
     subtaskQueueRef.current = result.catch(() => {});
-    return result;
+    return countAsUnfinished(result);
   }
 
   async function createSubtask(taskId, title) {
@@ -547,7 +594,7 @@ export function useTaskData(signInCount = 1) {
 
   function deleteCategory(categoryId) {
     const deletion = deleteCategoryEverywhere(categoryId);
-    // Saves that are refused in the meantime wait for this (see keepEditWithoutDeletedCategory).
+    // Saves that are refused in the meantime wait for this (see keepEditWithoutMissingCategory).
     categoryDeletionRef.current = deletion.catch(() => {});
     return deletion;
   }
@@ -574,6 +621,7 @@ export function useTaskData(signInCount = 1) {
     loadStatus,
     loadError,
     retryLoading,
+    reloadQuietly,
     saveStatuses,
     refusedMessage,
     clearRefusedMessage: () => setRefusedMessage(""),

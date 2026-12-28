@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "../../src/App.jsx";
 import {
+  apiError,
   failToConnect,
   getRequestBodies,
   mockApi,
   neverAnswer,
+  setOnline,
   strangeAnswer,
 } from "../helpers/mockApi.js";
 import { renderApp } from "../helpers/renderApp.js";
@@ -37,6 +39,8 @@ function isLeaveWarningShown() {
 describe("a task that could not be added", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-25T12:00:00+05:30") });
+    // Without a network, we are sure that nothing was added.
+    setOnline(false);
   });
 
   afterEach(() => {
@@ -59,7 +63,7 @@ describe("a task that could not be added", () => {
       await closeDialog(user);
       expect(screen.getAllByText('"Call mum" was not added.')).toHaveLength(1);
     }
-    expect(getRequestBodies(CREATE_TASK)).toHaveLength(1);
+    expect(getRequestBodies(CREATE_TASK)).toHaveLength(0);
   });
 
   test("is listed only once after failing again, with the newest text", async () => {
@@ -78,36 +82,30 @@ describe("a task that could not be added", () => {
   });
 
   test("disappears after it was added", async () => {
-    let isOnline = false;
     const { user } = await renderApp({
       answers: {
-        [CREATE_TASK]: (body) => {
-          return isOnline ? makeTask({ id: "new-task", ...body }) : failToConnect();
-        },
+        [CREATE_TASK]: (body) => makeTask({ id: "new-task", ...body }),
       },
     });
     await addTask(user, "Call mum tomorrow 5pm");
     await screen.findByText('"Call mum" was not added.');
     await closeDialog(user);
 
-    isOnline = true;
+    setOnline(true);
     await user.click(screen.getByRole("button", { name: "Edit again" }));
     await user.click(within(getDialog()).getByRole("button", { name: "Add task" }));
 
     expect(await screen.findByText("Added to Tomorrow")).toBeInTheDocument();
     expect(screen.queryByText('"Call mum" was not added.')).not.toBeInTheDocument();
-    const [firstBody, secondBody] = getRequestBodies(CREATE_TASK);
-    expect(secondBody).toEqual(firstBody);
-    expect(getRequestBodies(CREATE_TASK)).toHaveLength(2);
+    expect(getRequestBodies(CREATE_TASK)).toEqual([
+      { title: "Call mum", dueDate: "2026-12-26T11:30:00.000Z" },
+    ]);
   });
 
   test("does not affect other failed tasks", async () => {
-    let isOnline = false;
     const { user } = await renderApp({
       answers: {
-        [CREATE_TASK]: (body) => {
-          return isOnline ? makeTask({ id: "new-task", ...body }) : failToConnect();
-        },
+        [CREATE_TASK]: (body) => makeTask({ id: "new-task", ...body }),
       },
     });
     for (const title of ["First", "Second", "Third"]) {
@@ -116,7 +114,7 @@ describe("a task that could not be added", () => {
       await closeDialog(user);
     }
 
-    isOnline = true;
+    setOnline(true);
     await user.click(screen.getAllByRole("button", { name: "Edit again" })[1]);
     expect(within(getDialog()).getByLabelText("Task name")).toHaveValue("Second");
     await user.click(within(getDialog()).getByRole("button", { name: "Add task" }));
@@ -130,10 +128,10 @@ describe("a task that could not be added", () => {
 
   test("can't be sent a second time while it is being sent", async () => {
     const answer = Promise.withResolvers();
-    const createAnswers = [failToConnect, () => answer.promise];
-    const { user } = await renderApp({ answers: { [CREATE_TASK]: () => createAnswers.shift()() } });
+    const { user } = await renderApp({ answers: { [CREATE_TASK]: () => answer.promise } });
     await addTask(user, "Call mum");
     await screen.findByText('"Call mum" was not added.');
+    setOnline(true);
     await user.click(within(getDialog()).getByRole("button", { name: "Add task" }));
     await closeDialog(user);
 
@@ -143,7 +141,7 @@ describe("a task that could not be added", () => {
 
     answer.reject(new TypeError("Failed to fetch"));
     expect(await screen.findByRole("button", { name: "Edit again" })).toBeInTheDocument();
-    expect(getRequestBodies(CREATE_TASK)).toHaveLength(2);
+    expect(getRequestBodies(CREATE_TASK)).toHaveLength(1);
   });
 
   test("warns before leaving the page until it is discarded", async () => {
@@ -202,5 +200,96 @@ describe("when we can't know if the task was added", () => {
     expect(getRequestBodies(CREATE_TASK)).toHaveLength(1);
     // The list was loaded again to show what the server really has.
     await waitFor(() => expect(getRequestBodies("GET /tasks")).toHaveLength(2));
+  });
+
+  test.each([
+    ["the connection fails", failToConnect],
+    ["the server has a problem", () => apiError(500, "Something went wrong on the server")],
+    ["a server in between has a problem", () => strangeAnswer(502)],
+  ])("the message stays honest when %s", async (description, failure) => {
+    let list = [];
+    const { user } = await renderApp({
+      answers: {
+        "GET /tasks": () => list,
+        [CREATE_TASK]: () => {
+          // The task was saved, but the good news never arrives.
+          list = [callMum];
+          return failure();
+        },
+      },
+    });
+
+    await addTask(user, "Call mum");
+
+    expect(await screen.findByText('"Call mum" may already be in your list.')).toBeInTheDocument();
+    expect(screen.queryByText('"Call mum" was not added.')).not.toBeInTheDocument();
+    expect(within(getDialog()).getByRole("alert")).toHaveTextContent("may still have been saved");
+    expect(getRequestBodies(CREATE_TASK)).toHaveLength(1);
+  });
+
+  describe("adding it again", () => {
+    // The first attempt gets no answer. Later ones work.
+    async function failOnce() {
+      const answers = [failToConnect];
+      const view = await renderApp({
+        answers: { [CREATE_TASK]: () => (answers.shift() || (() => callMum))() },
+      });
+      await addTask(view.user, "Call mum");
+      await screen.findByText('"Call mum" may not have been added.');
+      return view;
+    }
+
+    function findQuestion() {
+      return screen.findByRole("dialog", { name: "Add this task again?" });
+    }
+
+    test("needs a confirmation, and Cancel sends nothing", async () => {
+      const { user } = await failOnce();
+      await waitFor(() => expect(getRequestBodies("GET /tasks")).toHaveLength(2));
+
+      await user.click(within(getDialog()).getByRole("button", { name: "Add task" }));
+      const question = await findQuestion();
+      expect(question).toHaveTextContent('"Call mum" may already be in your list.');
+      // The first check may have failed as well, so the list is loaded once more.
+      await waitFor(() => expect(getRequestBodies("GET /tasks")).toHaveLength(3));
+
+      await user.click(within(question).getByRole("button", { name: "Cancel" }));
+
+      expect(getRequestBodies(CREATE_TASK)).toHaveLength(1);
+      expect(within(getDialog()).getByLabelText("Task name")).toHaveValue("Call mum");
+      expect(await within(getDialog()).findByRole("alert")).toHaveTextContent("not added again");
+      expect(screen.getByText('"Call mum" may not have been added.')).toBeInTheDocument();
+    });
+
+    test("works after the confirmation", async () => {
+      const { user } = await failOnce();
+
+      await user.click(within(getDialog()).getByRole("button", { name: "Add task" }));
+      await user.click(within(await findQuestion()).getByRole("button", { name: "Add again" }));
+
+      expect(await screen.findByText("Added without a date")).toBeInTheDocument();
+      expect(getRequestBodies(CREATE_TASK)).toHaveLength(2);
+      expect(screen.queryByText('"Call mum" may not have been added.')).not.toBeInTheDocument();
+    });
+
+    test("also asks when the same name is typed into a new window", async () => {
+      const { user } = await failOnce();
+      await closeDialog(user);
+
+      await addTask(user, "Call mum");
+
+      expect(await findQuestion()).toBeInTheDocument();
+      expect(getRequestBodies(CREATE_TASK)).toHaveLength(1);
+    });
+
+    test("another task needs no confirmation", async () => {
+      const { user } = await failOnce();
+      await closeDialog(user);
+
+      await addTask(user, "Water plants");
+
+      expect(await screen.findByText("Added without a date")).toBeInTheDocument();
+      expect(getRequestBodies(CREATE_TASK)).toHaveLength(2);
+    });
   });
 });

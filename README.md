@@ -27,7 +27,7 @@ The repository contains no written requirements. These goals are a summary of wh
 - Automatic groups: Overdue, Today, Tomorrow, Upcoming, No date and Completed
 - Priorities, colored categories and subtasks
 - Search and sorting
-- Autosave with clear "Saving", "Saved" and "Not saved" messages, and a manual retry
+- Autosave with clear "Saving", "Saved", "Not confirmed" and "Not saved" messages, and a manual retry
 - Light, dark and system theme
 - Layouts for desktop and phone, keyboard shortcuts and accessible controls
 
