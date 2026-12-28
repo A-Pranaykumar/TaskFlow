@@ -1,10 +1,37 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Info, LoaderCircle, LockKeyhole } from "lucide-react";
 import * as api from "../api/api.js";
+import { useIsMounted } from "../hooks/useIsMounted.js";
 import { useTheme } from "../hooks/useTheme.js";
 import { prepareGoogleButton } from "../utils/googleSignIn.js";
 import LoginPreview from "./LoginPreview.jsx";
 import "./LoginScreen.css";
+
+// The random value of a login works for an hour (NONCE_LIFETIME in the backend).
+// Asking for it again a little earlier keeps it working while the page stays open.
+const RENEWAL_TIME = 50 * 60 * 1000;
+
+// Returns the user when this browser is signed in already, for example through another tab.
+// The backend answers "nobody" when it is another account than the one this page still shows.
+async function findSignedInUser() {
+  try {
+    return await api.fetchCurrentUser();
+  } catch {
+    // Without an answer, the user simply signs in here.
+    return null;
+  }
+}
+
+// Returns { user } when nobody has to sign in, or else what Google's button needs.
+// isOutdated tells if the result is still wanted. Then nothing more is requested.
+async function loadLogin(checksSession, isOutdated) {
+  const user = checksSession ? await findSignedInUser() : null;
+  if (user || isOutdated()) {
+    return { user };
+  }
+  const [nonce, drawButton] = await Promise.all([api.fetchNonce(), prepareGoogleButton()]);
+  return { nonce, drawButton };
+}
 
 // Explains why our backend did not accept the login.
 function getSignInErrorMessage(error) {
@@ -25,14 +52,17 @@ function getSignInErrorMessage(error) {
 function LoginScreen({ isExpired = false, onSignedIn }) {
   // Applies the light or dark theme to the page.
   useTheme();
-  const [isButtonReady, setIsButtonReady] = useState(false);
+  // What the button needs: { nonce, drawButton }, or null while it is being prepared.
+  const [login, setLogin] = useState(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-  // Increasing this number prepares the button again.
-  const [attempt, setAttempt] = useState(0);
 
   const dialogRef = useRef(null);
   const buttonRef = useRef(null);
+  const isMountedRef = useIsMounted();
+  // The step that is running now, or null. Only one runs at a time, except that signing in
+  // replaces a preparation. That one then notices that it is outdated.
+  const currentStepRef = useRef(null);
 
   // The browser's own <dialog> also covers other open windows, such as the task details,
   // and makes everything behind it unreachable.
@@ -42,12 +72,50 @@ function LoginScreen({ isExpired = false, onSignedIn }) {
     return () => dialog.close();
   }, []);
 
-  function prepareAgain() {
-    setIsButtonReady(false);
-    setAttempt((count) => count + 1);
+  // Gets the random value and Google's script. The same value again changes nothing,
+  // so the button is only drawn when it is necessary.
+  function prepareLogin({ checksSession = false } = {}) {
+    if (currentStepRef.current) {
+      return;
+    }
+    const step = {};
+    currentStepRef.current = step;
+    const isOutdated = () => currentStepRef.current !== step || !isMountedRef.current;
+
+    loadLogin(checksSession, isOutdated)
+      .then(({ user, nonce, drawButton }) => {
+        if (isOutdated()) {
+          return;
+        }
+        if (user) {
+          onSignedIn(user);
+        } else {
+          setLogin((current) => (current?.nonce === nonce ? current : { nonce, drawButton }));
+        }
+      })
+      .catch((error) => {
+        // A button that is already there can stay. It may still work.
+        if (!isOutdated() && !login) {
+          setErrorMessage(error.message);
+        }
+      })
+      .finally(() => {
+        if (currentStepRef.current === step) {
+          currentStepRef.current = null;
+        }
+      });
+  }
+
+  // Another tab may have signed in or used the random value in the meantime.
+  function renewLogin() {
+    if (!login && !currentStepRef.current) {
+      setErrorMessage("");
+    }
+    prepareLogin({ checksSession: true });
   }
 
   const handleCredential = useEffectEvent(async (credential) => {
+    currentStepRef.current = {};
     setErrorMessage("");
     setIsSigningIn(true);
 
@@ -55,48 +123,75 @@ function LoginScreen({ isExpired = false, onSignedIn }) {
     try {
       user = await api.signIn(credential);
     } catch (error) {
-      setErrorMessage(getSignInErrorMessage(error));
-      setIsSigningIn(false);
-      // The random value works only once, so the button needs a new one.
-      prepareAgain();
-      return;
+      if (!isMountedRef.current) {
+        return;
+      }
+      // Another tab may have used the random value for its own login, or the login worked
+      // and only the answer got lost. An account that is not allowed always gets its message.
+      user = error.status === 403 ? null : await findSignedInUser();
+      if (!isMountedRef.current) {
+        return;
+      }
+      if (!user) {
+        currentStepRef.current = null;
+        setErrorMessage(getSignInErrorMessage(error));
+        setIsSigningIn(false);
+        // The random value works only once, so the button needs a new one.
+        setLogin(null);
+        prepareLogin();
+        return;
+      }
     }
-    onSignedIn(user);
+    if (isMountedRef.current) {
+      onSignedIn(user);
+    }
   });
 
-  // Prepare Google's button.
+  // Prepare the first login. The app has just found out that nobody is signed in.
+  const prepareFirstLogin = useEffectEvent(() => prepareLogin());
   useEffect(() => {
-    let isCancelled = false;
-    let stopWatchingSize = null;
+    prepareFirstLogin();
+  }, []);
 
-    Promise.all([api.fetchNonce(), prepareGoogleButton()])
-      .then(([nonce, drawButton]) => {
-        if (isCancelled) {
-          return;
+  // Draw Google's button.
+  useEffect(() => {
+    if (!login) {
+      return undefined;
+    }
+    // An open Google popup may call back after this button has been replaced or removed.
+    let active = true;
+    const stopWatchingSize = login.drawButton({
+      container: buttonRef.current,
+      nonce: login.nonce,
+      onCredential: (credential) => {
+        if (active) {
+          handleCredential(credential);
         }
-        stopWatchingSize = drawButton({
-          container: buttonRef.current,
-          nonce,
-          onCredential: (credential) => handleCredential(credential),
-        });
-        setIsButtonReady(true);
-      })
-      .catch((error) => {
-        if (!isCancelled) {
-          setErrorMessage(error.message);
-        }
-      });
+      },
+    });
+    return () => {
+      active = false;
+      stopWatchingSize();
+    };
+  }, [login]);
+
+  // Keep the login working while the page stays open. A hidden page does nothing until the
+  // user returns to it.
+  const renewVisibleLogin = useEffectEvent(() => {
+    if (document.visibilityState === "visible") {
+      renewLogin();
+    }
+  });
+  useEffect(() => {
+    const handleRenewal = () => renewVisibleLogin();
+    const intervalId = window.setInterval(handleRenewal, RENEWAL_TIME);
+    document.addEventListener("visibilitychange", handleRenewal);
 
     return () => {
-      isCancelled = true;
-      stopWatchingSize?.();
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleRenewal);
     };
-  }, [attempt]);
-
-  function handleTryAgain() {
-    setErrorMessage("");
-    prepareAgain();
-  }
+  }, []);
 
   // Escape must not close the login page.
   function handleCancel(event) {
@@ -110,6 +205,7 @@ function LoginScreen({ isExpired = false, onSignedIn }) {
     }
   }
 
+  const isButtonReady = login !== null;
   const isLoading = !isButtonReady && !errorMessage;
   const NoteIcon = isExpired ? Info : LockKeyhole;
 
@@ -158,7 +254,7 @@ function LoginScreen({ isExpired = false, onSignedIn }) {
           />
 
           {!isButtonReady && errorMessage && (
-            <button type="button" className="button button--secondary" onClick={handleTryAgain}>
+            <button type="button" className="button button--secondary" onClick={renewLogin}>
               Try again
             </button>
           )}

@@ -270,14 +270,44 @@ describe("GET /api/auth/me", () => {
 });
 
 describe("POST /api/auth/logout", () => {
-  function signOut(cookie) {
-    return request(app).post("/api/auth/logout").set({ "X-TaskFlow-Request": "1", Cookie: cookie });
+  function signOut(cookie, headers = {}) {
+    return request(app)
+      .post("/api/auth/logout")
+      .set({ "X-TaskFlow-Request": "1", Cookie: cookie, ...headers });
   }
 
   test("deletes the session and the cookie", async () => {
+    prismaMock.session.findUnique.mockResolvedValue(makeSession());
     prismaMock.session.deleteMany.mockResolvedValue({ count: 1 });
 
     const response = await signOut("taskflow_session=abc");
+
+    expect(response.status).toBe(200);
+    expect(prismaMock.session.deleteMany).toHaveBeenCalledWith({
+      where: { tokenHash: hash("abc") },
+    });
+    expect(getSetCookie(response, "taskflow_session")).toContain("Expires=Thu, 01 Jan 1970");
+  });
+
+  test("an old tab does not end the session of another account", async () => {
+    // Another tab has signed in with another account since this page was opened.
+    prismaMock.session.findUnique.mockResolvedValue(makeSession({ userId: OTHER_USER_ID }));
+
+    const response = await signOut("taskflow_session=abc", { "X-TaskFlow-User": USER_ID });
+
+    expect(response.status).toBe(200);
+    expect(prismaMock.session.deleteMany).not.toHaveBeenCalled();
+    expect(getSetCookie(response, "taskflow_session")).toBeUndefined();
+  });
+
+  test.each([
+    ["the account that the page shows", makeSession()],
+    ["a session that no longer exists", null],
+  ])("deletes the cookie of %s", async (description, session) => {
+    prismaMock.session.findUnique.mockResolvedValue(session);
+    prismaMock.session.deleteMany.mockResolvedValue({ count: 1 });
+
+    const response = await signOut("taskflow_session=abc", { "X-TaskFlow-User": USER_ID });
 
     expect(response.status).toBe(200);
     expect(prismaMock.session.deleteMany).toHaveBeenCalledWith({
@@ -291,6 +321,7 @@ describe("POST /api/auth/logout", () => {
   });
 
   test("keeps the cookie when the database fails, so the user can try again", async () => {
+    prismaMock.session.findUnique.mockResolvedValue(makeSession());
     prismaMock.session.deleteMany.mockRejectedValue(new Error("secret-host refused"));
 
     const response = await signOut("taskflow_session=abc");

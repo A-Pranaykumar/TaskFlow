@@ -3,7 +3,7 @@ import { LoaderCircle } from "lucide-react";
 import Modal from "./Modal.jsx";
 import "./ConfirmDialog.css";
 
-// Asks "Are you sure?" before something permanent, like deleting.
+// Asks "Are you sure?" before something that can't be undone easily, like deleting.
 // dialog: { title, message, confirmLabel, onConfirm } or null when closed.
 function ConfirmDialog({ dialog, onClose }) {
   // While working, the window can't be closed. Otherwise the user could miss an error.

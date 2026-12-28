@@ -7,6 +7,7 @@ import {
   getRequestBodies,
   mockApi,
   neverAnswer,
+  setOnline,
   strangeAnswer,
   tooManyRequests,
 } from "../helpers/mockApi.js";
@@ -36,6 +37,13 @@ async function loadHook({ tasks = [makeTask()], categories = [], answers = {} } 
   const hook = renderHook(() => useTaskData());
   await passTime();
   return hook;
+}
+
+// True when the browser would ask before the page is closed.
+function isLeaveWarningShown() {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
 }
 
 // Runs a function of the hook that is expected to fail.
@@ -324,22 +332,101 @@ describe("saving a task", () => {
   });
 
   test("warns before closing the tab only while something is not saved", async () => {
-    function isWarningShown() {
-      const event = new Event("beforeunload", { cancelable: true });
-      window.dispatchEvent(event);
-      return event.defaultPrevented;
-    }
     const { result } = await loadHook({ answers: { [SAVE_TASK]: failToConnect } });
-    expect(isWarningShown()).toBe(false);
+    expect(isLeaveWarningShown()).toBe(false);
 
     act(() => result.current.saveTaskChanges("task-1", { title: "New" }));
     await passTime();
-    expect(isWarningShown()).toBe(true);
+    expect(isLeaveWarningShown()).toBe(true);
 
     mockApi({ [SAVE_TASK]: (body) => makeTask(body) });
     act(() => result.current.retryFailedSaves());
     await passTime();
-    expect(isWarningShown()).toBe(false);
+    expect(isLeaveWarningShown()).toBe(false);
+  });
+});
+
+// ------------------------------------------------------
+// CHANGES THAT ARE STILL BEING SENT
+// ------------------------------------------------------
+
+describe("a change that is still being sent counts as unsaved work", () => {
+  const work = makeCategory();
+  const subtask = makeSubtask();
+  const tasks = [makeTask({ subtasks: [subtask] })];
+
+  test.each([
+    [
+      "a new task",
+      "POST /tasks",
+      makeTask({ id: "new" }),
+      (data) => data.createTask({ title: "New" }),
+    ],
+    ["a deleted task", "DELETE /tasks/task-1", {}, (data) => data.deleteTask("task-1")],
+    [
+      "a new subtask",
+      "POST /tasks/task-1/subtasks",
+      makeSubtask({ id: "new" }),
+      (data) => data.createSubtask("task-1", "Step"),
+    ],
+    [
+      "a renamed subtask",
+      "PATCH /subtasks/subtask-1",
+      subtask,
+      (data) => data.renameSubtask("task-1", subtask, "Step"),
+    ],
+    ["a new category", "POST /categories", work, (data) => data.createCategory({ name: "Work" })],
+    [
+      "a changed category",
+      "PATCH /categories/category-1",
+      work,
+      (data) => data.updateCategory(work.id, { name: "Work" }),
+    ],
+  ])("%s", async (description, requestName, savedData, runChange) => {
+    const answer = Promise.withResolvers();
+    const { result } = await loadHook({
+      tasks,
+      categories: [work],
+      answers: { [requestName]: () => answer.promise },
+    });
+    expect(result.current.hasUnsavedWork).toBe(false);
+
+    act(() => {
+      runChange(result.current);
+    });
+    await passTime();
+    expect(result.current.hasUnsavedWork).toBe(true);
+    expect(isLeaveWarningShown()).toBe(true);
+
+    answer.resolve(savedData);
+    await passTime();
+    expect(result.current.hasUnsavedWork).toBe(false);
+    expect(isLeaveWarningShown()).toBe(false);
+  });
+
+  test("ticks that wait for their turn count until the last one is done", async () => {
+    const answers = [Promise.withResolvers(), Promise.withResolvers()];
+    const nextAnswers = [...answers];
+    const { result } = await loadHook({
+      tasks,
+      answers: { "PATCH /subtasks/subtask-1": () => nextAnswers.shift().promise },
+    });
+
+    act(() => {
+      result.current.toggleSubtask("task-1", subtask);
+      result.current.toggleSubtask("task-1", { ...subtask, isCompleted: true }).catch(() => {});
+    });
+    await passTime();
+    expect(result.current.hasUnsavedWork).toBe(true);
+
+    answers[0].resolve(subtask);
+    await passTime();
+    expect(result.current.hasUnsavedWork).toBe(true);
+
+    // A tick that failed is undone on the screen, so nothing is left to save.
+    answers[1].resolve(apiError(500, "Server problem"));
+    await passTime();
+    expect(result.current.hasUnsavedWork).toBe(false);
   });
 });
 
@@ -647,7 +734,7 @@ describe("an edit is only undone when our backend refused it", () => {
     act(() => result.current.saveTaskChanges("task-1", { title: "New" }));
     await passTime();
 
-    await expectToFail(() => result.current.deleteTask("task-1"), "Can't reach the server");
+    await expectToFail(() => result.current.deleteTask("task-1"), "The connection broke");
     await passTime();
 
     expect(getRequestBodies(SAVE_TASK)).toHaveLength(1);
@@ -696,7 +783,7 @@ describe("creating and deleting tasks", () => {
   test("a failed creation throws and adds nothing", async () => {
     const { result } = await loadHook({ answers: { "POST /tasks": failToConnect } });
 
-    await expectToFail(() => result.current.createTask({ title: "New" }), "Can't reach the server");
+    await expectToFail(() => result.current.createTask({ title: "New" }), "The connection broke");
 
     expect(result.current.tasks).toHaveLength(1);
   });
@@ -784,12 +871,20 @@ describe("creating and deleting tasks", () => {
   });
 
   test("when deleting fails, the task stays and its waiting edits are saved", async () => {
+    let savedTask = makeTask();
     const { result } = await loadHook({
-      answers: { "DELETE /tasks/task-1": failToConnect, [SAVE_TASK]: (body) => makeTask(body) },
+      answers: {
+        "GET /tasks": () => [savedTask],
+        "DELETE /tasks/task-1": failToConnect,
+        [SAVE_TASK]: (body) => {
+          savedTask = makeTask(body);
+          return savedTask;
+        },
+      },
     });
     act(() => result.current.saveTaskChanges("task-1", { title: "New" }, 600));
 
-    await expectToFail(() => result.current.deleteTask("task-1"), "Can't reach the server");
+    await expectToFail(() => result.current.deleteTask("task-1"), "The connection broke");
     await passTime();
 
     expect(result.current.tasks[0].title).toBe("New");
@@ -907,7 +1002,7 @@ describe("subtasks", () => {
     expect(result.current.tasks[0].subtasks[0].isCompleted).toBe(true);
 
     answer.resolve(apiError(500, "Server problem"));
-    await expectToFail(() => toggling, "Server problem");
+    await expectToFail(() => toggling, "Something went wrong on the server");
     expect(result.current.tasks[0].subtasks[0].isCompleted).toBe(false);
   });
 
@@ -945,9 +1040,13 @@ describe("subtasks", () => {
   ])("quick ticks with the answers %j end with the saved state", async (answers, expected) => {
     const waitingAnswers = answers.map(() => Promise.withResolvers());
     const nextAnswers = [...waitingAnswers];
+    let savedSubtask = subtask;
     const { result } = await loadHook({
       tasks,
-      answers: { [SAVE_SUBTASK]: () => nextAnswers.shift().promise },
+      answers: {
+        "GET /tasks": () => [makeTask({ subtasks: [savedSubtask] })],
+        [SAVE_SUBTASK]: () => nextAnswers.shift().promise,
+      },
     });
 
     for (let index = 0; index < answers.length; index += 1) {
@@ -961,7 +1060,11 @@ describe("subtasks", () => {
     for (const [index, answer] of answers.entries()) {
       // The newest choice stays visible until its own answer arrives.
       expect(result.current.tasks[0].subtasks[0].isCompleted).toBe(lastChoice);
-      waitingAnswers[index].resolve(answer === "ok" ? makeSubtask() : apiError(500, "Problem"));
+      if (answer === "ok") {
+        // The first tick checks the box, the second one clears it, and so on.
+        savedSubtask = makeSubtask({ isCompleted: index % 2 === 0 });
+      }
+      waitingAnswers[index].resolve(answer === "ok" ? savedSubtask : apiError(500, "Problem"));
       await passTime();
     }
 
@@ -1025,6 +1128,7 @@ describe("categories", () => {
     const { createCategory, saveTaskChanges } = result.current;
 
     await act(() => createCategory({ name: "Work" }));
+    setOnline(false);
     act(() => saveTaskChanges("task-1", { categoryId: work.id }));
     expect(result.current.tasks[0].category).toEqual(work);
 
@@ -1182,7 +1286,7 @@ describe("categories", () => {
       act(() => result.current.saveTaskChanges("task-1", edit));
       await passTime();
 
-      await expectToFail(() => result.current.deleteCategory(work.id), "Can't reach the server");
+      await expectToFail(() => result.current.deleteCategory(work.id), "The connection broke");
 
       expect(result.current.categories).toEqual([home, work]);
       expect(result.current.tasks[0]).toMatchObject({ ...edit, category: work });
@@ -1344,6 +1448,127 @@ describe("categories", () => {
     });
   });
 
+  describe("a category that was deleted on another device", () => {
+    const home = makeCategory({ id: "category-2", name: "Home" });
+    const edit = { description: "Long text", categoryId: work.id };
+
+    // The backend no longer has "Work". The page doesn't know that yet.
+    function refuseWork(message = "Category not found") {
+      return (body) => {
+        if (body.categoryId === work.id) {
+          return apiError(400, message);
+        }
+        return makeTask({ ...body, category: body.categoryId === home.id ? home : null });
+      };
+    }
+
+    test("the other fields are saved after signing in again", async () => {
+      const categoryAnswers = [[home, work], [home], [home]];
+      mockApi({
+        "GET /tasks": [makeTask()],
+        "GET /categories": () => categoryAnswers.shift(),
+        [SAVE_TASK]: () => apiError(401, "Please sign in"),
+      });
+      const { result, rerender } = renderHook(({ count }) => useTaskData(count), {
+        initialProps: { count: 1 },
+      });
+      await passTime();
+      act(() => result.current.saveTaskChanges("task-1", edit));
+      await passTime();
+
+      mockApi({
+        "GET /tasks": () => [makeTask({ description: "Long text" })],
+        "GET /categories": [home],
+        [SAVE_TASK]: refuseWork(),
+      });
+      rerender({ count: 2 });
+      await passTime();
+
+      expect(getRequestBodies(SAVE_TASK).slice(1)).toEqual([edit, { description: "Long text" }]);
+      expect(result.current.tasks[0]).toMatchObject({ description: "Long text", categoryId: null });
+      expect(result.current.saveStatuses["task-1"]).toBe("saved");
+      expect(result.current.refusalCounts["task-1"]).toBeUndefined();
+      // The user chose this category, so they learn why it is not used.
+      expect(result.current.refusedMessage).toBe("Category not found");
+      expect(result.current.categories).toEqual([home]);
+    });
+
+    test.each(["Category not found", "A related record does not exist"])(
+      "Retry saves the other fields and loads the categories again (%s)",
+      async (message) => {
+        const categoryAnswers = [[home, work], [home], [home]];
+        const { result } = await loadHook({
+          answers: { "GET /categories": () => categoryAnswers.shift(), [SAVE_TASK]: failToConnect },
+        });
+        act(() => result.current.saveTaskChanges("task-1", edit));
+        await passTime();
+
+        mockApi({
+          "GET /tasks": [makeTask({ description: "Long text" })],
+          "GET /categories": () => categoryAnswers.shift(),
+          [SAVE_TASK]: refuseWork(message),
+        });
+        act(() => result.current.retryFailedSaves());
+        await passTime();
+
+        expect(getRequestBodies(SAVE_TASK).at(-1)).toEqual({ description: "Long text" });
+        expect(result.current.tasks[0].description).toBe("Long text");
+        expect(result.current.categories).toEqual([home]);
+      }
+    );
+
+    test("newer edits made during the save win", async () => {
+      const firstAnswer = Promise.withResolvers();
+      const saveAnswers = [() => firstAnswer.promise];
+      const { result } = await loadHook({
+        categories: [home, work],
+        answers: { [SAVE_TASK]: (body) => (saveAnswers.shift() || refuseWork())(body) },
+      });
+      act(() => result.current.saveTaskChanges("task-1", { ...edit, title: "Kept" }));
+      await passTime();
+      const newerEdit = { description: "Longer text", categoryId: home.id };
+      act(() => result.current.saveTaskChanges("task-1", newerEdit));
+
+      firstAnswer.resolve(apiError(400, "Category not found"));
+      await passTime();
+
+      expect(getRequestBodies(SAVE_TASK).at(-1)).toEqual({ title: "Kept", ...newerEdit });
+    });
+
+    test("a change of only the category is undone and explained", async () => {
+      const { result } = await loadHook({
+        categories: [home, work],
+        answers: { [SAVE_TASK]: refuseWork() },
+      });
+      act(() => result.current.saveTaskChanges("task-1", { categoryId: work.id }));
+      await passTime();
+
+      expect(getRequestBodies(SAVE_TASK)).toHaveLength(1);
+      expect(result.current.tasks[0]).toMatchObject({ categoryId: null, category: null });
+      expect(result.current.refusedMessage).toBe("Category not found");
+      expect(result.current.hasUnsavedWork).toBe(false);
+    });
+  });
+
+  test("deleting a category never hides text that is on its way to the server", async () => {
+    const saveAnswer = Promise.withResolvers();
+    const { result } = await loadHook({
+      tasks: [makeTask({ description: "Old text" })],
+      categories: [work],
+      answers: {
+        [SAVE_TASK]: () => saveAnswer.promise,
+        "DELETE /categories/category-1": {},
+      },
+    });
+    act(() => result.current.saveTaskChanges("task-1", { description: "New text" }));
+    await passTime();
+    act(() => result.current.saveTaskChanges("task-1", { categoryId: work.id }, 600));
+
+    await act(() => result.current.deleteCategory(work.id));
+
+    expect(result.current.tasks[0]).toMatchObject({ description: "New text", categoryId: null });
+  });
+
   test("a failed change throws and keeps the old category", async () => {
     const { result } = await loadHook({
       tasks,
@@ -1358,4 +1583,32 @@ describe("categories", () => {
 
     expect(result.current.categories).toEqual([work]);
   });
+});
+
+test("Retry handles a task and its category removed elsewhere after an uncertain write", async () => {
+  const work = makeCategory();
+  let deleted = false;
+  const { result } = await loadHook({
+    answers: {
+      "GET /tasks": () => (deleted ? [] : [makeTask()]),
+      "GET /categories": () => (deleted ? [] : [work]),
+      [SAVE_TASK]: () => {
+        if (deleted) {
+          return apiError(404, "Task not found");
+        }
+        deleted = true;
+        return failToConnect();
+      },
+    },
+  });
+  act(() =>
+    result.current.saveTaskChanges("task-1", { categoryId: work.id, description: "Long text" })
+  );
+  await passTime();
+  expect(result.current.tasks).toEqual([]);
+  expect(result.current.hasUnsavedWork).toBe(true);
+  act(() => result.current.retryFailedSaves());
+  await passTime();
+  expect(result.current.hasUnsavedWork).toBe(false);
+  expect(result.current.refusedMessage).toBe("Task not found");
 });

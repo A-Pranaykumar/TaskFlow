@@ -24,7 +24,10 @@ function SubtaskList({ subtasks, actions }) {
       await action();
       return true;
     } catch (error) {
-      setErrorMessage(`Couldn't save the subtask. ${error.message}`);
+      // An uncertain error already explains that the subtask may have been saved.
+      setErrorMessage(
+        error.isUncertain ? error.message : `Couldn't save the subtask. ${error.message}`
+      );
       return false;
     }
   }

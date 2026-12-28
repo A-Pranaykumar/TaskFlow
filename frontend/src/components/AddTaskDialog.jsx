@@ -63,7 +63,7 @@ function AddTaskForm({ onClose, onCreate, defaultDateKey, now, draft }) {
     return draft?.dueDate ? getPickedDate(draft.dueDate) : null;
   });
   const [fallbackDateKey, setFallbackDateKey] = useState(defaultDateKey);
-  // Becomes true when the user removes the suggestion: the typed words stay in the title.
+  // Becomes true when the user removes a date that was typed: its words stay in the title.
   // The date of a draft was already found earlier, so its title must stay as it is.
   const [isRecognitionOff, setIsRecognitionOff] = useState(draft !== null);
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
@@ -151,7 +151,11 @@ function AddTaskForm({ onClose, onCreate, defaultDateKey, now, draft }) {
   function handleRemoveDate() {
     setPickedDate(null);
     setFallbackDateKey("");
-    setIsRecognitionOff(true);
+    // A button or the current view can also have set the date. Then there are no typed words
+    // to keep, and a date that the user types later is the newest choice.
+    if (typed.dateKey || typed.time) {
+      setIsRecognitionOff(true);
+    }
     setIsDatePickerOpen(false);
     titleRef.current.focus();
   }
