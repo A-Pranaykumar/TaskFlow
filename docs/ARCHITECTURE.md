@@ -89,7 +89,7 @@ picture small.
 | `App` | Holds page state and connects user actions to the data hook |
 | `ErrorBoundary` | Shows a reload message when a component crashes while rendering |
 | `AuthGate` | Asks who is signed in, and shows the login page, the app or both on top of each other |
-| `LoginScreen` | Google's button, loading state and error messages |
+| `LoginScreen` | Google's button, loading state and error messages. Keeps the login working while the page stays open. |
 | `AppHeader` | Search button, sort menu, theme menu, account menu |
 | `TodayBanner` | Today's date and progress |
 | `ViewToolbar` | View buttons, the More menu and Add task |
@@ -97,7 +97,7 @@ picture small.
 | `TaskList`, `TaskGroup`, `TaskRow` | Loading, error and empty states, groups, and single tasks |
 | `AddTaskDialog` | New task form with date recognition |
 | `TaskDetails`, `SubtaskList` | Editing a task and its checklist |
-| `SaveIndicator` | "Saving…", "Saved" or "Not saved" |
+| `SaveIndicator` | "Saving…", "Saved", "Not confirmed" or "Not saved" |
 | `CategoryDialog`, `ConfirmDialog` | Category form, and the "Are you sure?" question |
 | `Modal`, `Dropdown`, `Checkbox`, `EmptyState` | Shared building blocks |
 
@@ -137,6 +137,12 @@ Components call small functions such as `createTask()` in `api.js`, which all us
 2. sends JSON and cancels the request after 15 seconds,
 3. turns every failure into an `ApiError` with a readable message, and
 4. **never repeats a request by itself**, because repeating a POST could create a task twice.
+
+A failed change is **uncertain** (`error.isUncertain`) when the server may have saved it after all: the connection broke, no answer
+came in time, the answer was unreadable, or the server answered with 500 or higher. The browser does not say *when* a connection
+broke. While it reports that the device has no network (`navigator.onLine`), `request()` therefore does not send changes at all. Only then
+the message can say for sure that nothing was saved. Loading, signing in and signing out can be repeated
+without harm, so their messages never mention saved changes.
 
 The base address is chosen in this order: `VITE_API_URL`, then `http://localhost:5000/api` during development, then
 `/api` on the same address when published.
@@ -257,7 +263,13 @@ out its own entry ticket, the session cookie. From then on, the ticket alone dec
 | The session ends | The login page covers the app, which stays in memory with all unsaved edits |
 | The same user signs in again | The app loads its data again and sends the waiting edits |
 | Another user signs in | React builds a new app (`key={user.id}`). Everything of the previous user is gone, and waiting changes are not sent. |
-| Another tab switches the account | The old tab names its user in `X-TaskFlow-User`. The backend answers 401, and the tab shows the login page. |
+| Another tab signs in with the same account | When the user returns to this tab, `LoginScreen` asks `GET /api/auth/me`, and the app continues without Google |
+| Another tab switches the account | The old tab names its user in `X-TaskFlow-User`. The backend answers 401, and the tab shows the login page. Signing out in the old tab leaves the other account signed in. |
+
+**The random value of a login** (the *nonce*) works once and for one hour, and all tabs share it. `LoginScreen` therefore renews the
+login when the user returns to the tab, and every 50 minutes while the page is visible. It first asks if somebody is signed in, then for
+the random value. Google's button is only drawn again when that value is new. After a failed login it checks the session as well, because
+another tab may have used the value, or only the answer got lost. A hidden page sends nothing.
 
 ## The journey of a new task
 
@@ -301,7 +313,7 @@ Step by step:
 
 **Creating is not optimistic.** The app waits, because only the server knows the ID that later edits need. If creating
 fails, the window keeps the text. The page also shows a message with "Edit again" and "Discard", in case the user has
-closed the window.
+closed the window. When the failure is uncertain, adding the task again first needs a confirmation, and the list is loaded again.
 
 ## Saving edits with useTaskData
 
@@ -397,7 +409,7 @@ sequenceDiagram
     Hook->>Server: PATCH title
     alt Not a real refusal: no connection, timeout, 401, 403, 429, 5xx or an unreadable answer
         Hook->>Hook: Keep the edit in unsavedChangesRef
-        Hook-->>User: "Not saved" with a Retry button
+        Hook-->>User: "Not confirmed" with a Retry button
         User->>Hook: Presses Retry after any required wait
         Hook->>Server: PATCH with the kept edit
         Server-->>Hook: 200, saved task
@@ -416,10 +428,12 @@ again pointless, so it goes back to the last saved version and explains why. In 
 
 | Result | Treated as | What happens |
 | --- | --- | --- |
-| No connection (status 0) | Temporary | Keep, offer Retry |
-| No answer within 15 seconds | Temporary | Keep, offer Retry, load the list again |
+| No network, so the change was not sent (status 0) | Temporary | Keep, offer Retry |
+| Another connection problem (status 0) | Uncertain | Keep, offer Retry, load the list again |
+| No answer within 15 seconds | Uncertain | Keep, offer Retry, load the list again |
 | 429 | Temporary | Keep, offer Retry, explain the waiting time |
-| 408, 500 or higher | Temporary | Keep, offer Retry |
+| 500 or higher | Uncertain | Keep, offer Retry, load the list again |
+| 408 | Temporary | Keep, offer Retry |
 | 401 | Not signed in | Keep, show the login page, send again after signing in with the same account |
 | 403 | Not allowed | Keep, offer Retry, explain. Never sent again automatically. |
 | Success status, but HTML, broken JSON or missing data | Uncertain | Keep, offer Retry, load the list again |
@@ -431,13 +445,19 @@ Further details:
 - **Retry is always manual**, except after signing in again. A new edit to the same task also sends the kept edit.
 - **Newer edits win.** If the same field changed twice, the newest value is kept.
 - **Rollback is partial.** Only the refused edit is undone. Newer edits that are still waiting stay on screen.
-- **Timeouts and unreadable answers are uncertain.** The server may have saved the change. That is why the list is loaded again.
+- **Uncertain failures load the list again.** The server may have saved the change. The change itself is never repeated automatically.
 - **Foreign text is never shown.** Only messages in the JSON format of the backend reach the user. HTML pages do not.
 - **Deleted categories.** The backend refuses a whole request when its category is missing. So a deleted category is removed from
-  waiting edits. If a save was already on its way, its other fields are sent once more without the category.
+  waiting edits. If a save was already on its way, its other fields are sent once more without the category. The backend's answer
+  decides, because a category that was deleted on another device is still in the list of this page. The user then sees the reason,
+  and the list is loaded again.
+- **Changes from another device.** The fields in `TaskDetails` keep their own drafts. Every edit is immediately part of the task, so a
+  value that differs from the draft came from the server, and the field shows it. A name that was just erased and a date that is
+  not complete yet stay until the user leaves the field.
 - **Erased titles.** `TaskDetails` remembers the last complete title. When the user erases everything, `restoreTitle()` drops the
   half-erased title, or sends the complete one if the server may already have the half-erased one.
-- **Closing the tab.** The browser warns while an edit is not saved, or while a new task that could not be added is on the page.
+- **Closing the tab.** The browser warns while an edit is not saved, while any other change is being sent or waits for its turn (such as
+  ticked subtasks), or while a new task that could not be added is on the page. Signing out asks in the same situations.
 
 ### Deleting while a save is running
 
@@ -677,7 +697,7 @@ These points were found by reading the code.
 | Refused status stays | After a refused edit, the details show "Not saved" until the next edit of that task, even when the reason is no longer visible |
 | Last minute of the day | A date-only task is due at 23:59:00, so it can become overdue shortly before midnight. A code comment says that this happens only "once the day is over". |
 | Drafts live in memory only | Unsaved edits and failed new tasks are lost after a reload. The browser only warns. |
-| Uncertain creation | After a timeout the user can still submit the same task again. The app warns, but the API has no key that detects a repeated creation. |
+| Uncertain creation | After an uncertain failure the user can still submit the same task again. The app asks first, but the API has no key that detects a repeated creation. |
 | Last change wins | Two tabs can overwrite each other's change to the same field without a warning |
 | Slow requests | One API request can run several queries of up to 10 seconds each. The browser stops after 15 seconds, although the server may continue. |
 | Fixed time zone | India time is fixed in the frontend and the backend |

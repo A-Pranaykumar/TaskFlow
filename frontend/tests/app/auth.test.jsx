@@ -11,7 +11,8 @@ import {
   strangeAnswer,
 } from "../helpers/mockApi.js";
 import { mockGoogle } from "../helpers/mockGoogle.js";
-import { TEST_USER, makeTask } from "../helpers/testData.js";
+import { setTabVisible } from "../helpers/setTabVisible.js";
+import { TEST_USER, makeSubtask, makeTask } from "../helpers/testData.js";
 
 const BEN = { id: "user-2", email: "ben@gmail.com", name: "Ben" };
 const SAVE_TASK = "PATCH /tasks/task-1";
@@ -23,35 +24,59 @@ beforeEach(() => {
   google = mockGoogle();
 });
 
-// A small fake backend with one task per user.
+// A small fake backend with one task per user. It keeps the random value of a login until
+// it is used, like the cookie of the real backend.
 // backend.user is the signed-in user. Change it to end the session or to switch accounts.
 // backend.nextUser is the account that the user chooses at Google.
 function startBackend({ user = null, answers = {} } = {}) {
   let nonceCount = 0;
+  let nonce = null;
+  // Asha's edits. They are part of the task when the list is loaded again.
+  let savedChanges = {};
   backend = { user, nextUser: TEST_USER };
 
   function forSignedInUser(getData) {
-    return (body) => (backend.user ? getData(body) : apiError(401, "Please sign in"));
+    return (body) => {
+      // All tabs share one session. An old tab still names the previous user.
+      const shownUserId = window.fetch.mock.lastCall[1].headers["X-TaskFlow-User"];
+      const isOtherUser = shownUserId && shownUserId !== backend.user?.id;
+      return backend.user && !isOtherUser ? getData(body) : apiError(401, "Please sign in");
+    };
+  }
+
+  function signIn() {
+    backend.user = backend.nextUser;
+    return backend.user;
   }
 
   mockApi({
     "GET /auth/me": forSignedInUser(() => backend.user),
     "GET /auth/nonce": () => {
-      nonceCount += 1;
-      return { nonce: `nonce-${nonceCount}` };
-    },
-    "POST /auth/google": () => {
-      backend.user = backend.nextUser;
-      return backend.user;
+      if (!nonce) {
+        nonceCount += 1;
+        nonce = `nonce-${nonceCount}`;
+      }
+      return { nonce };
     },
     "POST /auth/logout": () => {
       backend.user = null;
       return {};
     },
-    "GET /tasks": forSignedInUser(() => [makeTask({ title: `Task of ${backend.user.name}` })]),
+    "GET /tasks": forSignedInUser(() => {
+      const changes = backend.user.id === TEST_USER.id ? savedChanges : {};
+      return [makeTask({ title: `Task of ${backend.user.name}`, ...changes })];
+    }),
     "GET /categories": forSignedInUser(() => []),
-    [SAVE_TASK]: forSignedInUser((changes) => makeTask({ title: "Task of Asha Rao", ...changes })),
+    [SAVE_TASK]: forSignedInUser((changes) => {
+      savedChanges = { ...savedChanges, ...changes };
+      return makeTask({ title: "Task of Asha Rao", ...savedChanges });
+    }),
     ...answers,
+    "POST /auth/google": () => {
+      // Every attempt uses up the random value, also when it fails.
+      nonce = null;
+      return (answers["POST /auth/google"] || signIn)();
+    },
   });
 }
 
@@ -241,14 +266,15 @@ describe("the account menu", () => {
 
     await clickSignOut(user);
 
-    expect(await screen.findByText("You are still signed in.")).toBeInTheDocument();
+    // The answer may have got lost after signing out had worked.
+    expect(await screen.findByText("You may still be signed in.")).toBeInTheDocument();
     expect(queryLoginPage()).not.toBeInTheDocument();
   });
 
   test("asks first when edits are not saved", async () => {
     const user = await openTaskFlow({ user: TEST_USER, answers: { [SAVE_TASK]: failToConnect } });
     await writeDescription(user, "Secret");
-    await screen.findByText("Some changes aren't saved yet.", {}, { timeout: 3000 });
+    await screen.findByText("Some changes may not be saved yet.", {}, { timeout: 3000 });
     await user.click(screen.getByRole("button", { name: "Close" }));
 
     await clickSignOut(user);
@@ -258,6 +284,61 @@ describe("the account menu", () => {
     await user.click(within(question).getByRole("button", { name: "Sign out" }));
     expect(await findGoogleButton()).toBeInTheDocument();
   });
+});
+
+test("signing out asks first while a subtask is still being saved", async () => {
+  const answer = Promise.withResolvers();
+  const subtask = makeSubtask({ title: "Buy a card" });
+  const user = await openTaskFlow({
+    user: TEST_USER,
+    answers: {
+      "GET /tasks": [makeTask({ title: "Task of Asha Rao", subtasks: [subtask] })],
+      "PATCH /subtasks/subtask-1": () => answer.promise,
+    },
+  });
+  await user.click(screen.getByText("Task of Asha Rao"));
+  await user.click(screen.getByRole("checkbox", { name: /Buy a card/ }));
+  await user.click(screen.getByRole("button", { name: "Close" }));
+
+  await clickSignOut(user);
+
+  expect(await screen.findByRole("dialog", { name: "Sign out without saving?" })).toBeVisible();
+  expect(getRequestBodies("POST /auth/logout")).toHaveLength(0);
+});
+
+test("open task details show changes from another device after signing in again", async () => {
+  let description = "Old text";
+  const user = await openTaskFlow({
+    user: TEST_USER,
+    answers: {
+      "GET /tasks": () => {
+        return backend.user
+          ? [makeTask({ title: "Task of Asha Rao", description })]
+          : apiError(401, "Please sign in");
+      },
+    },
+  });
+  await user.click(screen.getByText("Task of Asha Rao"));
+
+  // The session ends, which the page notices with the next change.
+  backend.user = null;
+  await user.selectOptions(screen.getByLabelText("Priority"), "HIGH");
+  await findGoogleButton();
+  description = "New text from the phone";
+  await user.click(await findGoogleButton());
+
+  await waitFor(() => {
+    expect(screen.getByLabelText("Description")).toHaveValue("New text from the phone");
+  });
+  await user.type(screen.getByLabelText("Description"), "!");
+  await waitFor(
+    () => {
+      expect(getRequestBodies(SAVE_TASK).at(-1)).toEqual({
+        description: "New text from the phone!",
+      });
+    },
+    { timeout: 3000 }
+  );
 });
 
 describe("a session that ends while an edit is saved", () => {
@@ -282,6 +363,37 @@ describe("a session that ends while an edit is saved", () => {
     // The task details are still open.
     expect(screen.getByLabelText("Description")).toHaveValue("Two bottles");
     expect(await screen.findByText("Saved")).toBeInTheDocument();
+  });
+
+  test("another tab that signs in again is enough", async () => {
+    await editWithoutSession();
+
+    backend.user = TEST_USER;
+    setTabVisible(true);
+
+    await waitFor(() => expect(getRequestBodies(SAVE_TASK)).toHaveLength(2));
+    expect(getRequestBodies(SAVE_TASK)[1]).toEqual({ description: "Two bottles" });
+    expect(queryLoginPage()).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Description")).toHaveValue("Two bottles");
+    expect(getRequestBodies("POST /auth/google")).toHaveLength(0);
+  });
+
+  test("another account in another tab neither opens here nor discards the text", async () => {
+    const user = await editWithoutSession();
+
+    backend.user = BEN;
+    setTabVisible(true);
+    await waitFor(() => expect(getRequestBodies("GET /auth/me")).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(queryLoginPage()).toHaveTextContent("Unsaved edits are kept here.");
+    expect(screen.queryByText("Task of Ben")).not.toBeInTheDocument();
+    expect(getRequestBodies(SAVE_TASK)).toHaveLength(1);
+
+    // Signing in with the first account still saves the text.
+    await user.click(await findGoogleButton());
+    await waitFor(() => expect(getRequestBodies(SAVE_TASK)).toHaveLength(2));
+    expect(getRequestBodies(SAVE_TASK)[1]).toEqual({ description: "Two bottles" });
   });
 
   test("never shows or sends the text to another account", async () => {

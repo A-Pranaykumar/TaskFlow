@@ -6,6 +6,22 @@ This file lists the important changes to TaskFlow. Its structure follows [Keep a
 
 - Updated the release documentation and replaced a developer-facing connection error with retry guidance.
 
+### Fixed
+
+- Signing out in an old tab no longer ends the session of another account that signed in later in another tab.
+- An edit keeps its title, description and other fields when its category was deleted on another device.
+- Open task details show newer text and dates from another device after loading again, so the next letter no longer overwrites them.
+- Closing the tab or signing out now also warns while subtasks, categories and new or deleted tasks are still being sent.
+- After a broken connection or a server error, messages no longer claim that a change was not saved. The list is loaded again, and adding the
+  same task again needs a confirmation, so no accidental copies appear.
+- Signing in works when the login page was open for more than an hour or in several tabs. After signing in in one tab, the others continue.
+- Removing a suggested or chosen day in a new task no longer turns off the recognition of typed dates.
+
+### Changed
+
+- An edit without an answer from the server now shows "Not confirmed" instead of "Not saved", because it may have been saved.
+- Without a network, changes are no longer sent at all, so the app can say for sure that nothing was saved. They are kept for Retry as before.
+
 ## [1.0.0] - 2026-12-26
 
 PR #2 merged `develop` into `main` at `33b0a48`. Vercel deployed [TaskFlow](https://taskflow-omega-tan.vercel.app).

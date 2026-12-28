@@ -1,4 +1,5 @@
 // Gives the app fake backend answers. No real request is ever sent.
+import { vi } from "vitest";
 
 const API_BASE_URL = "http://taskflow-test.invalid/api";
 
@@ -96,7 +97,14 @@ function createRateLimitResponse({ retryAfter, bodyText }) {
   };
 }
 
-// An answer that behaves as if the server can't be reached.
+// Acts as if the device has no network at all, or has one again.
+export function setOnline(isOnline) {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(isOnline);
+}
+
+// An answer that behaves as if the connection failed. The browser doesn't say when that
+// happened, so the server may have received the request. With setOnline(false)
+// the app doesn't even send a change.
 export function failToConnect() {
   throw new TypeError("Failed to fetch");
 }

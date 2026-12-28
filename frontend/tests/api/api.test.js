@@ -5,6 +5,7 @@ import {
   failToConnect,
   mockApi,
   neverAnswer,
+  setOnline,
   strangeAnswer,
   tooManyRequests,
 } from "../helpers/mockApi.js";
@@ -376,7 +377,10 @@ describe("did our backend really refuse the change?", () => {
     ["504", () => strangeAnswer(504), true],
     ["400", () => apiError(400, "Validation failed"), false],
     ["403", () => strangeAnswer(403), false],
-    ["500", () => apiError(500, "Something went wrong on the server"), false],
+    ["500", () => apiError(500, "Something went wrong on the server"), true],
+    ["502", () => strangeAnswer(502), true],
+    ["503", () => apiError(503, "Unavailable"), true],
+    ["a failed connection", failToConnect, true],
   ])("a change may have been saved after %s", async (description, answer, isUncertain) => {
     mockApi({ "POST /tasks": answer });
 
@@ -385,6 +389,86 @@ describe("did our backend really refuse the change?", () => {
     expect(error.isUncertain).toBe(isUncertain);
     expect(error.message.includes("may still have been saved")).toBe(isUncertain);
     expect(window.fetch).toHaveBeenCalledOnce();
+  });
+
+  test.each([
+    ["PATCH /tasks/t1", () => api.updateTask("t1", { title: "A" })],
+    ["DELETE /tasks/t1", () => api.deleteTask("t1")],
+    ["POST /tasks/t1/subtasks", () => api.createSubtask("t1", "Step")],
+    ["POST /categories", () => api.createCategory({ name: "Work" })],
+  ])("the same is true for %s, and nothing is sent twice", async (name, sendRequest) => {
+    for (const answer of [failToConnect, () => apiError(500, "Problem")]) {
+      window.fetch.mockClear();
+      mockApi({ [name]: answer });
+
+      const error = await sendRequest().catch((requestError) => requestError);
+
+      expect(error).toMatchObject({ isUncertain: true, isRefused: false });
+      expect(error.message).toContain("may still have been saved");
+      expect(window.fetch).toHaveBeenCalledOnce();
+    }
+  });
+
+  test.each([
+    ["POST", () => api.createTask({ title: "A" })],
+    ["PATCH", () => api.updateTask("t1", { title: "A" })],
+    ["DELETE", () => api.deleteTask("t1")],
+  ])("without a network, a %s is never sent, so it surely saved nothing", async (name, send) => {
+    setOnline(false);
+
+    await expect(send()).rejects.toMatchObject({
+      status: 0,
+      isUncertain: false,
+      message: "Can't reach the server. Check your connection and try again.",
+    });
+    expect(window.fetch).not.toHaveBeenCalled();
+  });
+
+  test("losing the network after sending is uncertain", async () => {
+    mockApi({
+      "POST /tasks": () => {
+        setOnline(false);
+        return failToConnect();
+      },
+    });
+
+    await expect(api.createTask({ title: "A" })).rejects.toMatchObject({ isUncertain: true });
+  });
+
+  test("loading is still tried without a network", async () => {
+    setOnline(false);
+    mockApi({ "GET /tasks": [] });
+
+    await expect(api.fetchTasks("")).resolves.toEqual([]);
+  });
+
+  test.each([
+    ["a failed connection", failToConnect, false, "Can't reach the server. Check your connection"],
+    ["500", () => apiError(500, "Something went wrong"), false, "Something went wrong"],
+    ["502", () => strangeAnswer(502), false, "Request failed (502)"],
+    ["504", () => strangeAnswer(504), true, "Request failed (504)"],
+  ])("loading never talks about saving (%s)", async (name, answer, isUncertain, message) => {
+    mockApi({ "GET /tasks": answer });
+
+    const error = await api.fetchTasks("").catch((loadError) => loadError);
+
+    expect(error.isUncertain).toBe(isUncertain);
+    expect(error.message).toContain(message);
+    expect(error.message).not.toContain("saved");
+  });
+
+  test.each([
+    ["POST /auth/google", () => api.signIn("token")],
+    ["POST /auth/logout", () => api.signOut()],
+  ])("%s never talks about saving either", async (name, sendRequest) => {
+    mockApi({ [name]: failToConnect });
+    await expect(sendRequest()).rejects.toThrow("Check your connection and try again.");
+
+    mockApi({ [name]: () => apiError(503, "Please try again later.") });
+    await expect(sendRequest()).rejects.toMatchObject({ message: "Please try again later." });
+
+    mockApi({ [name]: () => strangeAnswer(504) });
+    await expect(sendRequest()).rejects.toMatchObject({ message: "Request failed (504)" });
   });
 
   test("a connection that breaks during the answer may still have saved the change", async () => {

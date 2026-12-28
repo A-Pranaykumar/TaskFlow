@@ -6,7 +6,7 @@ and the local Express API. Use a personal Gmail account for sign-in.
 ## Entry points
 
 - [AuthGate](src/components/AuthGate.jsx) checks the session and decides which screen to show.
-- [LoginScreen](src/components/LoginScreen.jsx) prepares Google sign-in and handles retry.
+- [LoginScreen](src/components/LoginScreen.jsx) prepares Google sign-in, keeps it working in several tabs and handles retry.
 - [App](src/App.jsx) owns the current view, search and dialogs.
 - [useTaskData](src/hooks/useTaskData.js) loads data and coordinates pending edits.
 - [API client](src/api/api.js) sends requests and interprets failures.

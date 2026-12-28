@@ -47,10 +47,21 @@ function getSavedTime(task) {
   return "";
 }
 
+// The due date that belongs to the two fields. undefined: the date is not complete yet.
+function getDraftDueDate(dateDraft, timeDraft) {
+  if (dateDraft === "") {
+    return null;
+  }
+  return isUsableDateKey(dateDraft) ? buildDueDateIso(dateDraft, timeDraft) : undefined;
+}
+
 // The content of the task details panel. Every change is saved automatically.
 //
 // Text and date fields keep a local "draft", so an answer from the server
 // can never change the text while the user is still typing.
+// Every edit is immediately part of "task". So when "task" gets a value that differs from
+// the draft, it came from another device, and the draft must follow. Otherwise the next
+// letter would save the old text again.
 function TaskDetails({
   task,
   categories,
@@ -70,10 +81,14 @@ function TaskDetails({
   const [dateDraft, setDateDraft] = useState(() => getSavedDate(task));
   const [timeDraft, setTimeDraft] = useState(() => getSavedTime(task));
   const [seenRefusalCount, setSeenRefusalCount] = useState(refusalCount);
-  const titleRef = useRef(null);
+  const [seenTask, setSeenTask] = useState(task);
   // The last complete title. It returns when the user erases everything.
-  const restoreTitleRef = useRef(task.title);
+  const [completeTitle, setCompleteTitle] = useState(task.title);
+  const titleRef = useRef(null);
   const lastTitleEditRef = useRef(NO_TITLE_EDIT);
+
+  const isCompleted = isTaskCompleted(task);
+  const isTitleEmpty = titleDraft.trim() === "";
 
   // The server refused a change, so the task went back to its last saved version.
   // Show that version in the fields too. Newer edits are already part of "task".
@@ -85,8 +100,30 @@ function TaskDetails({
     setTimeDraft(getSavedTime(task));
   }
 
-  const isCompleted = isTaskCompleted(task);
-  const isTitleEmpty = titleDraft.trim() === "";
+  // The task changed. Fields that already show the new value stay as they are.
+  if (task !== seenTask) {
+    setSeenTask(task);
+
+    if (task.title !== seenTask.title && task.title !== titleDraft.trim()) {
+      setCompleteTitle(task.title);
+      // An empty field stays empty until the user types a name or leaves it.
+      if (!isTitleEmpty) {
+        setTitleDraft(task.title);
+      }
+    }
+
+    const draftDescription = descriptionDraft.trim() || null;
+    if (task.description !== seenTask.description && task.description !== draftDescription) {
+      setDescriptionDraft(task.description || "");
+    }
+
+    const draftDueDate = getDraftDueDate(dateDraft, timeDraft);
+    const isDateComplete = draftDueDate !== undefined;
+    if (task.dueDate !== seenTask.dueDate && isDateComplete && task.dueDate !== draftDueDate) {
+      setDateDraft(getSavedDate(task));
+      setTimeDraft(getSavedTime(task));
+    }
+  }
 
   // Grow the title field with its text, so long titles never need a scrollbar.
   useEffect(() => {
@@ -97,30 +134,34 @@ function TaskDetails({
 
   // While erasing "Buy milk", the titles "Buy mil" and "B" are only steps in between.
   // A title is complete when the user stopped there, and did not reach it by erasing.
+  // Returns the last complete title.
   function rememberCompleteTitle(newTitle, inputType = "") {
     const lastEdit = lastTitleEditRef.current;
     const hasPaused = Date.now() - lastEdit.time >= TYPING_DELAY;
+    let lastCompleteTitle = completeTitle;
     if (!isTitleEmpty && hasPaused && !lastEdit.wasErasing) {
-      restoreTitleRef.current = titleDraft.trim();
+      lastCompleteTitle = titleDraft.trim();
+      setCompleteTitle(lastCompleteTitle);
     }
 
     lastTitleEditRef.current = {
       time: Date.now(),
       wasErasing: titleDraft.startsWith(newTitle) || inputType.startsWith("delete"),
     };
+    return lastCompleteTitle;
   }
 
   function handleTitleChange(event) {
     // A title is always one line, even when text with line breaks is pasted.
     const newTitle = event.target.value.replace(/\s*\n\s*/g, " ");
-    rememberCompleteTitle(newTitle, event.nativeEvent.inputType);
+    const lastCompleteTitle = rememberCompleteTitle(newTitle, event.nativeEvent.inputType);
     setTitleDraft(newTitle);
 
     if (newTitle.trim() !== "") {
       onSave({ title: newTitle.trim() }, TYPING_DELAY);
-    } else if (task.title !== restoreTitleRef.current) {
+    } else if (task.title !== lastCompleteTitle) {
       // A half-erased title is waiting to be saved, or was saved already. Undo that.
-      onRestoreTitle(restoreTitleRef.current, TYPING_DELAY);
+      onRestoreTitle(lastCompleteTitle, TYPING_DELAY);
     }
   }
 
@@ -133,7 +174,7 @@ function TaskDetails({
   function handleTitleBlur() {
     // A task can't exist without a title, so put the last complete one back.
     if (isTitleEmpty) {
-      setTitleDraft(restoreTitleRef.current);
+      setTitleDraft(completeTitle);
     }
     lastTitleEditRef.current = NO_TITLE_EDIT;
   }
@@ -160,6 +201,7 @@ function TaskDetails({
     // An unfinished date was never saved, so show the real one again.
     if (dateDraft !== "" && !isUsableDateKey(dateDraft)) {
       setDateDraft(getSavedDate(task));
+      setTimeDraft(getSavedTime(task));
     }
     if (dateDraft === "") {
       setTimeDraft("");

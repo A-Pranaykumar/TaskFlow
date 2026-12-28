@@ -1,4 +1,5 @@
 import prisma from "../config/prisma.js";
+import { isPageOfAnotherUser } from "../middleware/requireUser.js";
 import {
   NONCE_COOKIE,
   SESSION_COOKIE,
@@ -11,6 +12,7 @@ import {
   SESSION_LIFETIME,
   createRandomToken,
   endSession,
+  findSessionUser,
   startSession,
 } from "../utils/sessions.js";
 
@@ -92,6 +94,14 @@ export function getCurrentUser(req, res) {
 // Also succeeds when nobody is signed in, because that is what the user wants.
 export async function signOut(req, res) {
   const token = readCookie(req, SESSION_COOKIE);
+
+  // Another tab may have signed in with another account. That login ended the session of
+  // this page, so its user is signed out already. The other account stays signed in.
+  const user = await findSessionUser(token);
+  if (user && isPageOfAnotherUser(req, user)) {
+    return res.status(200).json({ success: true, message: "Signed out" });
+  }
+
   if (token) {
     await endSession(token);
   }
